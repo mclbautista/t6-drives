@@ -74,7 +74,7 @@ uv pip install --python .venv/bin/python -r requirements-dev.lock
 
 The page tests use a synthetic HTTP API (`tests/support.py`), backed by t6's real `VerbAPI` on a temporary database, with scripted HTTP answers for cases such as exact guesses. The API side needs `httpx`, `PyYAML` and `openpyxl`, which are development dependencies only. If Chromium is installed elsewhere, set `DRIVES_CHROMIUM` to its path.
 
-t6 is pinned to core main commit `9b1d673668e164dab3fd36834fe28ec6892f957b` in the dependency files.
+t6 is pinned to core commit `d7b56e7e6d8196851a4cc653efe17d41fd9d882a` (branch `spec/t6-drives-69-redesign`, PR mclbautista/t6-core#848) in the dependency files; move it to the merge commit on core main once that PR merges.
 
 A scan manifest of about 8,000 files is 1 to 2 MB, so only `POST /drive/<id>/catalog` and `POST /helper/catalog` accept a body up to 12 MB (every other form stays at 64 KB, and the Host check runs first, plus Origin and CSRF on browser forms). A scan the API cannot take is not queued, because the Outbox page would print the whole manifest; the page says the API is unavailable, and uploading again is the same write. The app waits up to 60 seconds for the API to save a scan. The t6 API accepts that large request on its tailnet listener only.
 

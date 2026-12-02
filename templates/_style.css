@@ -618,3 +618,25 @@ details.pick .checklist { margin-top: var(--s2); }
 }
 @media print { .batch, .c-check { display: none; } }
 /* End Batch */
+
+/* Shortcuts */
+.keycap, [data-hint]::after { display: inline-block; margin-left: var(--s2); padding: 0 5px; min-width: 1.4em; font-family: var(--mono); font-size: var(--fs-xs); font-weight: 500; line-height: 1.5; text-align: center; color: var(--muted); background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: 4px; }
+[data-hint]::after { content: attr(data-hint); content: attr(data-hint) / ""; }
+.btn--primary[data-hint]::after { color: var(--on-btn); background: transparent; border-color: currentColor; }
+.site-foot { padding-top: var(--s4); padding-bottom: var(--s5); }
+.linklike { background: none; border: 0; padding: 0; font: inherit; font-size: var(--fs-sm); color: var(--muted); text-decoration: underline; cursor: pointer; }
+html[data-shortcuts="off"] [data-hint]::after, html[data-shortcuts="off"] .site-foot .keycap { display: none; }
+@media (hover: none) { [data-hint]::after, .site-foot { display: none; } }
+tr[tabindex]:focus { outline: 2px solid var(--brand-text); outline-offset: -2px; background: var(--surface-2); }
+.sheet-box { max-width: 44rem; }
+.sheet-box h2 { margin: 0; padding: var(--s4) var(--s4) var(--s2); font-size: var(--fs-lg); }
+.sheet-body { overflow-y: auto; padding: 0 var(--s4) var(--s3); }
+.sheet-body h3 { margin: var(--s3) 0 var(--s1); font-size: var(--fs-xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.sheet-body dl { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: var(--s1) var(--s3); margin: 0; }
+.sheet-body dt { margin: 0; }
+.sheet-body dd { margin: 0; }
+.sheet-body .keycap { margin: 0 var(--s1) 0 0; }
+.sheet-switch { display: flex; align-items: center; gap: var(--s2); padding: var(--s3) var(--s4); border-top: 1px solid var(--border); font-weight: 600; }
+.sheet-switch input { width: 18px; height: 18px; accent-color: var(--brand); }
+@media print { .site-foot { display: none; } }
+/* End Shortcuts */

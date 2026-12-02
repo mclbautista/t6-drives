@@ -38,6 +38,7 @@
 {% include "_status.html" %}
 {% block content %}{% endblock %}
 </main>
+<footer class="wrap site-foot"><button type="button" class="linklike" data-shortcuts-open>Keyboard shortcuts <kbd class="keycap" aria-hidden="true">?</kbd></button></footer>
 <script>
 (function () {
   var wait;
@@ -692,6 +693,213 @@ phoneScan();
   restore();
 })();
 /* ---- end Batch ---- */
+
+/* ---- Shortcuts: single-key accelerators over visible controls, and the ? sheet. Enhancement only. ---- */
+function keyboardShortcuts() {
+  var STORE = "drives.shortcuts";
+  var ROWS = ".q-row, .drives-table tbody tr, .projects-table tbody tr[data-project], " +
+    ".log-table tbody tr[data-movement], .log-table tbody tr[data-shipment]";
+  var GROUPS = [
+    ["Anywhere", [[["/"], "Find a Drive"], [["g", "t"], "Go to Today"], [["g", "d"], "Go to Drives"],
+      [["g", "p"], "Go to Projects"], [["g", "l"], "Go to Log"], [["\u2318K", "Ctrl K"], "Open the command bar"],
+      [["?"], "Show this sheet"], [["Esc"], "Close a menu, clear the selection or leave a field"]]],
+    ["Lists", [[["j", "k"], "Move down or up a row"], [["Enter", "o"], "Open the row"],
+      [["x"], "Select the row (Drives and Log)"]]],
+    ["Today, Approve", [[["1"], "Accept the top guess"], [["n"], "New drive"], [["d"], "Not a drive"], [["s"], "Skip"],
+      [["t"], "Type a label or serial (Other\u2026)"]]],
+    ["Drive page", [[["r"], "Release or Receive back"], [["e"], "Edit"], [["z"], "Take back the last change"]]]
+  ];
+  var enabled = true, pending = null, sheet = null, returnTo = null;
+  try { enabled = localStorage.getItem(STORE) !== "off"; } catch (e) {}
+  function mark() { document.documentElement.setAttribute("data-shortcuts", enabled ? "on" : "off"); }
+  function save(on) {
+    enabled = on;
+    try { localStorage.setItem(STORE, on ? "on" : "off"); } catch (e) {}
+    mark();
+  }
+  mark();
+  // Key hints: a chip drawn by CSS from data-hint, added here so they exist only where the keys work.
+  [["form.q-form button.btn--primary", "1"], ['button[name="choice"][value="new"]', "n"],
+    ['button[name="choice"][value="not_a_drive"]', "d"], ['button[name="choice"][value="none"]', "s"],
+    [".q-other > summary", "t"], [".drive-actions > a.btn--primary", "r"], ['.drive-actions > a[href$="/edit"]', "e"],
+    [".status-line form button", "z"]].forEach(function (hint) {
+    Array.prototype.forEach.call(document.querySelectorAll(hint[0]), function (el) { el.setAttribute("data-hint", hint[1]); });
+  });
+
+  function typing(node) {
+    if (!node || !node.tagName) return false;
+    if (node.isContentEditable || /^(SELECT|TEXTAREA)$/.test(node.tagName)) return true;
+    return node.tagName === "INPUT" && !/^(checkbox|radio|button|submit|reset|image|range|color|file)$/i.test(node.type);
+  }
+  function dialogOpen() { return !!document.querySelector(".cmdk, .sheet"); }
+  // A scanner types its first key like anyone. Wait one burst gap, then act only if no burst followed.
+  function later(fn) {
+    setTimeout(function () {
+      if (window.driveScanner && window.driveScanner.inBurst()) return;
+      fn();
+    }, 40);
+  }
+
+  function rows() {
+    return Array.prototype.filter.call(document.querySelectorAll(ROWS), function (row) { return row.getClientRects().length; });
+  }
+  function current() {
+    var at = document.activeElement;
+    return at && at.closest ? at.closest(ROWS) : null;
+  }
+  function step(by) {
+    var list = rows();
+    if (!list.length) return;
+    var at = list.indexOf(current());
+    var to = at < 0 ? (by > 0 ? 0 : list.length - 1) : Math.max(0, Math.min(list.length - 1, at + by));
+    var row = list[to];
+    if (!row.hasAttribute("tabindex")) row.setAttribute("tabindex", "-1");
+    row.focus();
+  }
+  function openRow(row) {
+    if (!row) return;
+    var links = Array.prototype.filter.call(row.querySelectorAll("a[href]"), function (a) {
+      return !a.matches(".q-thumb, .photo-mark");
+    });
+    var link = links.filter(function (a) { return !a.target; })[0] || links[0];
+    if (link) link.click();
+  }
+  function pick() {
+    var row = current();
+    var box = row && row.querySelector("input.row-check");
+    if (box) box.click();
+  }
+  function post() {
+    var row = current();
+    if (row && row.matches("[data-capture]")) return row;
+    return document.querySelector(".q-row[data-capture]");
+  }
+  function press(selector) {
+    return function () {
+      var row = post();
+      var button = row && row.querySelector(selector);
+      if (button) button.click();
+    };
+  }
+  function typed() {
+    var row = post();
+    var box = row && row.querySelector(".q-other");
+    if (!box) return;
+    box.open = true;
+    var field = box.querySelector("input[name=typed]");
+    if (field) field.focus();
+  }
+  function click(selector) {
+    return function () {
+      var el = document.querySelector(selector);
+      if (el) el.click();
+    };
+  }
+  function undo() {
+    var form = document.querySelector(".status-line form");
+    if (!form) return;
+    if (form.requestSubmit) form.requestSubmit(); else form.submit();
+  }
+  function search() {
+    var box = document.querySelector("form[data-live-search] input[name=q]") || document.getElementById("h-q");
+    if (box && box.getClientRects().length) { box.focus(); box.select(); } else { window.location.href = "/drives"; }
+  }
+  function go(url) { return function () { window.location.href = url; }; }
+
+  var ACTIONS = {
+    "/": search, j: function () { step(1); }, k: function () { step(-1); },
+    o: function () { openRow(current()); }, x: pick,
+    "1": press("form.q-form button.btn--primary"),
+    n: press('button[name="choice"][value="new"]'),
+    d: press('button[name="choice"][value="not_a_drive"]'),
+    s: press('button[name="choice"][value="none"]'),
+    t: typed,
+    r: click(".drive-actions > a.btn--primary"),
+    e: click('.drive-actions > a[href$="/edit"]'),
+    z: undo, "?": function () { openSheet(); }
+  };
+  var CHORD = { t: "/", d: "/drives", p: "/projects", l: "/log" };
+
+  function closeSheet() {
+    if (!sheet) return;
+    sheet.remove();
+    sheet = null;
+    if (returnTo && returnTo.focus) returnTo.focus();
+  }
+  function openSheet() {
+    if (sheet) return;
+    returnTo = document.activeElement;
+    sheet = document.createElement("div");
+    sheet.className = "cmdk sheet";
+    var html = '<div class="cmdk-box sheet-box" role="dialog" aria-modal="true" aria-labelledby="sheet-title">' +
+      '<h2 id="sheet-title">Keyboard shortcuts</h2><div class="sheet-body">';
+    GROUPS.forEach(function (group) {
+      html += "<h3>" + group[0] + "</h3><dl>";
+      group[1].forEach(function (item) {
+        var keys = item[0].map(function (k) { return '<kbd class="keycap">' + k + "</kbd>"; }).join("");
+        html += "<dt>" + keys + "</dt><dd>" + item[1] + "</dd>";
+      });
+      html += "</dl>";
+    });
+    html += '</div><label class="sheet-switch"><input type="checkbox" role="switch"' + (enabled ? " checked" : "") +
+      "> Single-key shortcuts on</label>" +
+      '<p class="cmdk-help">Turning this off leaves ⌘K, Ctrl K, Esc and ? working. The buttons and links stay.</p></div>';
+    sheet.innerHTML = html;
+    document.body.appendChild(sheet);
+    var box = sheet.querySelector("input");
+    box.addEventListener("change", function () { save(box.checked); });
+    sheet.addEventListener("mousedown", function (event) { if (event.target === sheet) { event.preventDefault(); closeSheet(); } });
+    sheet.addEventListener("keydown", function (event) {
+      if (event.key === "Tab") { event.preventDefault(); box.focus(); }
+    });
+    box.focus();
+  }
+
+  document.addEventListener("click", function (event) {
+    var link = event.target.closest ? event.target.closest("[data-shortcuts-open]") : null;
+    if (link) { event.preventDefault(); openSheet(); }
+  });
+
+  document.addEventListener("keydown", function (event) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    var key = event.key;
+    if (key === "Escape") {
+      if (sheet) { event.preventDefault(); closeSheet(); return; }
+      if (document.querySelector(".cmdk")) return;
+      if (typing(event.target)) { event.target.blur(); return; }
+      Array.prototype.forEach.call(document.querySelectorAll("details[open]"), function (box) { box.open = false; });
+      return;
+    }
+    if (key !== "?" && !enabled) return;
+    if (typing(event.target) || dialogOpen()) return;
+    if (key === "Enter") {
+      var row = document.activeElement;
+      if (row && row.matches && row.matches(ROWS)) { event.preventDefault(); openRow(row); }
+      return;
+    }
+    if (key.length !== 1) return;
+    if (pending) {
+      var next = CHORD[key];
+      clearTimeout(pending);
+      pending = null;
+      if (next) { event.preventDefault(); later(go(next)); }
+      return;
+    }
+    if (key === "g") {
+      event.preventDefault();
+      later(function () {
+        pending = setTimeout(function () { pending = null; }, 1500);
+      });
+      return;
+    }
+    if (ACTIONS.hasOwnProperty(key)) {
+      event.preventDefault();
+      later(ACTIONS[key]);
+    }
+  });
+}
+keyboardShortcuts();
+/* ---- end Shortcuts ---- */
 </script>
 </body>
 </html>

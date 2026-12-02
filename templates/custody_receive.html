@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% from "_macros.html" import person_picker %}
+{% from "_scan.html" import scan_to_add %}
+{% block title %}Record custody{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Record custody</h1></div>
+<p class="lead">Scan or paste the Drives that came back or arrived. Each Drive is recorded on its own. Movements are recorded as the Person the t6 API authenticates.</p>
+{% if error %}<div class="banner"><p role="alert">{{ error|plain }}</p></div>{% endif %}
+<div class="form-card" data-scan-form data-sticky="receive"{% if request.method == 'POST' %} data-posted{% endif %}>
+{# Release and receive #}
+<form method="post">
+{% include "_hidden.html" %}
+{{ scan_to_add(drives, chosen, unknown, carry_labels=True) }}
+<fieldset><legend>Movement</legend><div class="fields">
+<div class="field"><label for="f-kind">Kind</label><select id="f-kind" name="kind" aria-label="Kind">{% for kind in kinds %}<option{% if form.get('kind') == kind %} selected{% endif %}>{{ kind }}</option>{% endfor %}</select></div>
+<div class="field"><label for="f-on">Date</label><input id="f-on" type="date" name="on" value="{{ form.get('on') if 'on' in form else today }}"></div>
+<div class="field"><label for="f-project">Project<span class="hint" data-last-used="project" hidden> · last used</span></label><select id="f-project" name="project">{% for p in projects %}<option value="{{ p.t6_id }}"{% if form.get('project') == p.t6_id %} selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></div>
+<div class="field"><label for="f-person">Person (optional)<span class="hint" data-last-used="person" hidden> · last used</span></label>{{ person_picker('f-person', form.get('person', ''), back) }}</div>
+</div></fieldset>
+<div class="form-actions"><button class="btn btn--primary" name="action" value="record">Record custody</button><a class="btn btn--quiet" href="/drives">Cancel</a></div>
+</form>
+</div>
+{% endblock %}

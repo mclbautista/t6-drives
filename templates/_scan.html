@@ -1,0 +1,15 @@
+{# Scan-to-add: type, scan or paste codes to add Drives as chips; works as a plain form post without JavaScript. #}
+{% macro scan_to_add(drives, chosen, unknown, carry_labels=False) -%}
+{% set by_id = {} %}{% for d in drives %}{% set _ = by_id.update({d.id: d}) %}{% endfor %}
+<fieldset data-scan-box><legend>Drives</legend>
+<div class="field"><label for="f-scan">Scan or type a serial, label or QR code</label>
+<div class="scan-row"><input id="f-scan" name="scan" autocomplete="off" autocapitalize="off" spellcheck="false" data-scan-input><button class="btn" name="action" value="add">Add</button></div>
+<p class="muted small">Paste a list to add several Drives, one code on each line.</p></div>
+<ul class="scan-errors" data-scan-errors aria-live="polite">{% for code in unknown %}<li class="scan-error">{{ code }}: no drive with this serial</li>{% endfor %}</ul>
+<ul class="scan-chips" data-chips aria-label="Drives added">{% for id in chosen %}{% set d = by_id.get(id) %}{% set name = (d.label or d.description or 'Unknown label') if d else 'Unknown Drive' %}<li class="chip chip--drive" data-drive="{{ id }}"><input type="hidden" name="drive_id" value="{{ id }}">{% if carry_labels %}<input type="hidden" name="label.{{ id }}" value="{{ name }}">{% endif %}<span>{{ name }}{% if d and d.serial %} <span class="muted">· {{ d.serial }}</span>{% endif %}</span><button class="chip-x" name="remove" value="{{ id }}" aria-label="Remove {{ name }}">&times;</button></li>{% endfor %}</ul>
+<p class="muted small" data-chips-empty{% if chosen %} hidden{% endif %}>No Drives added yet.</p>
+<details class="pick"><summary>Pick from list</summary>
+<div class="checklist">{% for d in drives %}<label class="check"><input type="checkbox" name="drive_id" value="{{ d.id }}" data-serial="{{ d.serial or '' }}" data-label="{{ d.label or d.description or 'Unknown label' }}" data-qr="{{ d.qr_code or '' }}" {% if d.id in chosen %}checked{% endif %}><span>{{ d.label or d.description or 'Unknown label' }}{% if d.serial %} <span class="muted">· {{ d.serial }}</span>{% endif %}</span></label>{% endfor %}{% if not drives %}<p class="muted pad">There are no Drives yet.</p>{% endif %}</div>
+</details>
+</fieldset>
+{%- endmacro %}

@@ -8,7 +8,7 @@
 <form method="post">
 {% include "_hidden.html" %}
 <fieldset><legend>Movement</legend><div class="fields">
-<div class="field"><label for="f-kind">Kind</label><select id="f-kind" name="kind" aria-label="Kind">{% for kind in kinds %}<option>{{ kind }}</option>{% endfor %}</select></div>
+<div class="field"><label for="f-kind">Kind</label><select id="f-kind" name="kind" aria-label="Kind">{% for kind in kinds %}<option{% if request.args.get('kind') == kind %} selected{% endif %}>{{ kind }}</option>{% endfor %}</select></div>
 <div class="field"><label for="f-on">Business date (blank = today)</label><input id="f-on" name="on" type="date"></div>
 <div class="field field--wide"><label for="f-project">Project</label><select id="f-project" name="project">{% for p in projects %}<option value="{{ p.t6_id }}">{{ p.name }}</option>{% endfor %}</select></div>
 </div></fieldset>

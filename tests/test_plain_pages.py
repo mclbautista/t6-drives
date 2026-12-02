@@ -173,6 +173,7 @@ class PlainPageCase(DriveAppCase):
             drive + f"/catalog?diff={self.snapshot}",
             "/shipments",
             "/shipments/new",
+            "/custody/receive",
             f"/shipments/{self.shipment}",
             "/outbox",
         ]

@@ -20,7 +20,15 @@ class DesignTests(DriveAppCase):
             f"/drive/{drive}/edit",
             f"/drive/{drive}/custody",
         ]
-        for url in [*urls, "/inbox", "/shipments", "/shipments/new", "/exceptions", "/outbox"]:
+        for url in [
+            *urls,
+            "/inbox",
+            "/shipments",
+            "/shipments/new",
+            "/custody/receive",
+            "/exceptions",
+            "/outbox",
+        ]:
             response = self.web.get(url)
             html = response.get_data(as_text=True)
             self.assertEqual(response.status_code, 200, url)

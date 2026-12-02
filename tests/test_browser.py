@@ -310,10 +310,9 @@ class BrowserTest(DriveAppCase):
         self.api.add_drive(label="synthetic second")
         page = self.page
         page.goto(self.base + "/")
-        page.goto(self.base + "/shipments/new")
-        page.locator(f'input[name="drive_id"][value="{first}"]').check()
-        page.get_by_label("Existing party kind").select_option("studio")
-        page.get_by_label("Party (page ID or name)").fill("Invented Studio")
+        page.goto(self.base + f"/shipments/new?drive={first}")
+        expect(page.locator("[data-chips] li")).to_have_count(1)
+        page.get_by_label("Recipient").fill("Invented Person")
         page.get_by_label("Project", exact=False).first.select_option(project)
         page.get_by_role("button", name="Release selected Drives", exact=True).click()
         expect(page.get_by_role("columnheader", name="Serial", exact=True)).to_be_visible()
@@ -323,12 +322,176 @@ class BrowserTest(DriveAppCase):
         page.get_by_role("button", name="Print manifest", exact=True).click()
         self.assertTrue(page.evaluate("window.printed"))
         page.goto(self.base + "/shipments")
-        expect(page.get_by_text("Invented Studio", exact=False)).to_be_visible()
+        expect(page.get_by_text("Invented Person", exact=False)).to_be_visible()
         page.get_by_role("link", name="Drives", exact=True).click()
         page.get_by_text("More filters", exact=True).click()
         page.get_by_label("Status", exact=True).select_option("released")
         page.get_by_role("button", name="Find", exact=True).click()
         expect(page.get_by_role("link", name="synthetic first", exact=True)).to_be_visible()
+
+    def new_context(self, **options):
+        browser = self.page.context.browser
+        assert browser is not None
+        return browser.new_context(**options)
+
+    def release_drives(self):
+        self.project = self.api.project("Synthetic show")
+        self.other = self.api.project("Synthetic other show")
+        self.first = self.api.add_drive(label="synthetic first", serial="SYN-FIRST")
+        self.second = self.api.add_drive(
+            label="synthetic second", serial="SYN-SECOND", qr_code="QR-2"
+        )
+        self.third = self.api.add_drive(label="synthetic third", serial="SYN-THIRD")
+
+    def paste(self, text):
+        self.page.locator("[data-scan-input]").evaluate(
+            """(box, text) => {
+                const data = new DataTransfer(); data.setData("text", text);
+                box.dispatchEvent(new ClipboardEvent("paste", {clipboardData: data, bubbles: true, cancelable: true}));
+            }""",
+            text,
+        )
+
+    def test_release_drives_scans_pastes_and_removes_chips_and_reports_unknown_codes(self):
+        self.release_drives()
+        page = self.page
+        page.goto(self.base + "/shipments/new")
+        box = page.get_by_label("Scan or type a serial, label or QR code")
+        box.fill("syn-first")
+        box.press("Enter")
+        expect(page.locator("[data-chips] li")).to_have_count(1)
+        expect(page.locator("[data-chips]")).to_contain_text("synthetic first")
+        box.fill("NOPE-1")
+        page.get_by_role("button", name="Add", exact=True).click()
+        expect(page.get_by_text("NOPE-1: no drive with this serial")).to_be_visible()
+        expect(page.locator("[data-chips] li")).to_have_count(1)  # nothing was lost
+        page.get_by_role("button", name="Dismiss").click()
+        expect(page.get_by_text("NOPE-1: no drive with this serial")).to_have_count(0)
+        self.paste("SYN-SECOND\nSYN-FIRST\nQR-2\nSYN-THIRD\nBAD-2\n")
+        expect(page.locator("[data-chips] li")).to_have_count(3)
+        expect(page.get_by_text("BAD-2: no drive with this serial")).to_be_visible()
+        page.get_by_role("button", name="Remove synthetic second").click()
+        expect(page.locator("[data-chips] li")).to_have_count(2)
+        page.get_by_label("Recipient").fill("Invented Person")
+        page.get_by_label("Project", exact=False).first.select_option(self.project)
+        page.get_by_role("button", name="Release selected Drives", exact=True).click()
+        expect(page.locator("tr[data-drive-id]")).to_have_count(2)
+        self.assertEqual(self.api.drive(self.second)["events"], [])
+
+    def test_a_code_left_in_the_box_is_added_when_releasing_and_an_unknown_one_stops_it(self):
+        self.release_drives()
+        page = self.page
+        page.goto(self.base + "/shipments/new")
+        page.get_by_label("Recipient").fill("Invented Person")
+        box = page.get_by_label("Scan or type a serial, label or QR code")
+        box.fill("NOPE-9")
+        page.get_by_role("button", name="Release selected Drives", exact=True).click()
+        expect(page.get_by_text("NOPE-9: no drive with this serial")).to_be_visible()
+        self.assertEqual(page.url, self.base + "/shipments/new")
+        box.fill("SYN-THIRD")
+        page.get_by_role("button", name="Release selected Drives", exact=True).click()
+        expect(page.locator("tr[data-drive-id]")).to_have_count(1)
+
+    def test_pick_from_list_is_the_way_to_release_without_a_scanner(self):
+        self.release_drives()
+        page = self.page
+        page.goto(self.base + "/shipments/new")
+        expect(page.locator(f'input[name="drive_id"][value="{self.first}"]')).to_be_hidden()
+        page.get_by_text("Pick from list", exact=True).click()
+        page.locator(f'.checklist input[value="{self.first}"]').check()
+        expect(page.locator("[data-chips] li")).to_have_count(1)
+        page.locator(f'.checklist input[value="{self.first}"]').uncheck()
+        expect(page.locator("[data-chips] li")).to_have_count(0)
+        page.locator(f'.checklist input[value="{self.third}"]').check()
+        page.get_by_label("Recipient").fill("Invented Person")
+        page.get_by_role("button", name="Release selected Drives", exact=True).click()
+        expect(page.locator("tr[data-drive-id]")).to_have_count(1)
+        self.assertEqual(self.api.drive(self.third)["drive"]["status"], "released")
+
+    def test_the_last_recipient_and_project_are_remembered_in_this_browser_only(self):
+        self.release_drives()
+        page = self.page
+        page.goto(self.base + "/shipments/new")
+        expect(page.get_by_label("Recipient")).to_have_value("")
+        expect(page.locator("[data-last-used]:visible")).to_have_count(0)
+        page.get_by_label("Recipient").fill("Invented Person")
+        page.get_by_label("Project", exact=False).first.select_option(self.other)
+        page.get_by_label("Scan or type a serial, label or QR code").fill("SYN-FIRST")
+        page.get_by_role("button", name="Release selected Drives", exact=True).click()
+        expect(page.locator("tr[data-drive-id]")).to_have_count(1)
+        page.goto(self.base + "/shipments/new")
+        expect(page.get_by_label("Recipient")).to_have_value("Invented Person")
+        expect(page.get_by_label("Project", exact=False).first).to_have_value(self.other)
+        expect(page.locator("[data-last-used]:visible")).to_have_count(2)
+        expect(page.get_by_label("Date")).not_to_have_value("")
+        page.goto(self.base + "/custody/receive")
+        expect(page.get_by_label("Person (optional)")).to_have_value("Invented Person")
+        # The server never depends on it: a browser without the memory sees an empty form.
+        fresh = self.new_context().new_page()
+        fresh.goto(self.base + "/shipments/new")
+        expect(fresh.get_by_label("Recipient")).to_have_value("")
+
+    def test_without_javascript_the_scan_box_posts_to_the_server_and_keeps_the_drives(self):
+        self.release_drives()
+        context = self.new_context(java_script_enabled=False)
+        self.addCleanup(context.close)
+        page = context.new_page()
+        page.goto(self.base + "/shipments/new")
+        box = page.get_by_label("Scan or type a serial, label or QR code")
+        box.fill("SYN-FIRST")
+        box.press("Enter")
+        expect(page.locator("[data-chips] li")).to_have_count(1)
+        page.get_by_label("Scan or type a serial, label or QR code").fill("NOPE-1")
+        page.get_by_role("button", name="Add", exact=True).click()
+        expect(page.get_by_text("NOPE-1: no drive with this serial")).to_be_visible()
+        expect(page.locator("[data-chips] li")).to_have_count(1)
+        page.get_by_role("button", name="Remove synthetic first").click()
+        expect(page.locator("[data-chips] li")).to_have_count(0)
+        page.get_by_label("Scan or type a serial, label or QR code").fill("QR-2")
+        page.get_by_role("button", name="Add", exact=True).click()
+        page.get_by_label("Recipient").fill("Invented Person")
+        page.get_by_role("button", name="Release selected Drives", exact=True).click()
+        expect(page.locator("tr[data-drive-id]")).to_have_count(1)
+
+    def test_record_custody_for_a_pile_of_drives_shows_each_result(self):
+        self.release_drives()
+        page = self.page
+        page.goto(self.base + "/custody/receive")
+        self.paste("SYN-FIRST\nSYN-SECOND\n")
+        expect(page.locator("[data-chips] li")).to_have_count(2)
+        page.get_by_label("Project", exact=False).first.select_option(self.project)
+        page.get_by_role("button", name="Record custody", exact=True).click()
+        expect(page.get_by_role("heading", name="Custody recorded")).to_be_visible()
+        expect(page.locator("[data-results] li")).to_have_count(2)
+        expect(page.get_by_text("Done", exact=True)).to_have_count(2)
+        page.get_by_role("link", name="Record more").click()
+        expect(page.get_by_role("heading", name="Record custody")).to_be_visible()
+        page.locator("[data-scan-input]").fill("SYN-FIRST")
+        page.locator("[data-scan-input]").press("Enter")
+        expect(page.locator("[data-chips] li")).to_have_count(1)
+        page.get_by_label("Project", exact=False).first.select_option(self.project)
+        page.get_by_role("button", name="Record custody", exact=True).click()
+        expect(page.get_by_text("Refused", exact=True)).to_have_count(1)
+        expect(page.get_by_text("Cannot receive a Drive (in custody)")).to_be_visible()
+
+    def test_release_and_receive_forms_do_not_scroll_sideways_at_phone_and_desktop_width(self):
+        self.release_drives()
+        long = self.api.add_drive(label="synthetic " + "long-label-" * 8, serial="SYN-" + "L" * 40)
+        for width in (375, 1280):
+            self.page.set_viewport_size({"width": width, "height": 900})
+            for url in ("/shipments/new", "/custody/receive"):
+                self.page.goto(self.base + url + f"?drive={long}&drive={self.first}")
+                self.page.locator("[data-scan-input]").fill("NOPE-" + "9" * 40)
+                self.page.get_by_role("button", name="Add", exact=True).click()
+                self.page.get_by_text("Pick from list", exact=True).click()
+                expect(self.page.locator("[data-chips] li")).to_have_count(2)
+                self.assertEqual(
+                    self.page.evaluate(
+                        "document.documentElement.scrollWidth - document.documentElement.clientWidth"
+                    ),
+                    0,
+                    (width, url),
+                )
 
     def test_inbox_exceptions_corrections_and_place_at_phone_and_desktop_width(self):
         project = self.api.project("Synthetic exceptions project")

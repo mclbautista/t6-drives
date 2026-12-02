@@ -1,22 +1,38 @@
 """Release a shipment, list shipments and show a shipment's manifest, all through the t6 API."""
 
 from collections.abc import Callable
+from datetime import date
+from urllib.parse import urlencode
 
 from flask import Flask, render_template, request
 from t6.verbs import DriveListInput, DriveShipmentInput, DriveShipmentsInput
 
-from forms import finish, new_key, posted_key
+from forms import finish, new_key, posted_key, scan_state
 from gateway import Gateway
 
 
 def register_shipments(app: Flask, gateway: Gateway, csrf: Callable[[], str]) -> None:
-    def release_form(error: str | None = None):
+    def release_form(
+        error: str | None = None, chosen: list[str] | None = None, unknown: list[str] | None = None
+    ):
         drives = gateway.read("drive_list", DriveListInput())["drives"]
+        form = request.form if request.method == "POST" else request.args
+        if (
+            chosen is None
+        ):  # opened from a link: ?drive=<id> adds that Drive (another page links here)
+            known = {d["id"] for d in drives}
+            chosen = [d for d in dict.fromkeys(request.args.getlist("drive")) if d in known]
+        back = "/shipments/new" + (
+            "?" + urlencode([("drive", d) for d in chosen]) if chosen else ""
+        )
         return render_template(
             "shipment_form.html",
             drives=drives,
-            chosen=request.form.getlist("drive_id"),
-            form=request.form,
+            chosen=chosen,
+            unknown=unknown or [],
+            form=form,
+            back=back,
+            today=date.today().isoformat(),
             projects=gateway.projects(),
             error=error,
             csrf=csrf(),
@@ -28,13 +44,29 @@ def register_shipments(app: Flask, gateway: Gateway, csrf: Callable[[], str]) ->
         if request.method == "GET":
             return release_form()
         form = request.form
-        if not form.get("party_kind"):
-            return release_form("Choose the party kind, contact or studio."), 400
+        if form.get("action") == "add" or "remove" in form or form.get("scan", "").strip():
+            # Adding, removing or a code left in the scan box: show the Drives again, nothing is released.
+            drives = gateway.read("drive_list", DriveListInput())["drives"]
+            chosen, unknown = scan_state(form, drives)
+            return release_form(chosen=chosen, unknown=unknown)
+        chosen = list(dict.fromkeys(form.getlist("drive_id")))
+        person, studio = form.get("person", "").strip(), form.get("studio", "").strip()
+        if person or studio:
+            party, kind = person or studio, "contact" if person else "studio"
+        else:  # a form that names the party and its kind itself
+            party, kind = form.get("party", "").strip(), form.get("party_kind", "")
+            if not kind:
+                message = (
+                    "Choose the party kind, contact or studio."
+                    if party
+                    else ("Choose the Recipient.")
+                )
+                return release_form(message, chosen), 400
         values = {
-            "drives": list(dict.fromkeys(form.getlist("drive_id"))),
+            "drives": chosen,
             "project": form.get("project", "").strip(),
-            "party": form.get("party", "").strip(),
-            "party_kind": form["party_kind"],
+            "party": party,
+            "party_kind": kind,
         }
         for name in ("on", "reason", "recipient"):
             if form.get(name, "").strip():
@@ -43,7 +75,7 @@ def register_shipments(app: Flask, gateway: Gateway, csrf: Callable[[], str]) ->
         return finish(
             outcome,
             lambda done: "/shipments/" + done.result["shipment_id"],
-            release_form,
+            lambda error: release_form(error, chosen),
             missing_is_404=False,
         )
 

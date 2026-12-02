@@ -69,7 +69,7 @@ jobs:
           TMPDIR: /dev/shm/ci-tmp
         run: |
           mkdir -p /dev/shm/ci-tmp
-          .venv/bin/pytest -n auto --basetemp=/dev/shm/ci-tmp --durations=20 -q \
+          .venv/bin/python -m pytest -n auto --basetemp=/dev/shm/ci-tmp --durations=20 -q \
             --ignore=tests/test_browser.py \
             --ignore=tests/test_keyboard_browser.py \
             --ignore=tests/test_focus_browser.py
@@ -104,7 +104,7 @@ jobs:
           TMPDIR: /dev/shm/ci-tmp
         run: |
           mkdir -p /dev/shm/ci-tmp
-          .venv/bin/pytest -n 2 --basetemp=/dev/shm/ci-tmp --durations=15 -q \
+          .venv/bin/python -m pytest -n 2 --basetemp=/dev/shm/ci-tmp --durations=15 -q \
             tests/test_browser.py tests/test_keyboard_browser.py tests/test_focus_browser.py
       - uses: actions/upload-artifact@v7
         if: failure()
@@ -118,12 +118,6 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
-        with:
-          enable-cache: true
-      - run: |
-          uv venv --python 3.12
-          uv pip install --python .venv/bin/python -r requirements.lock -r requirements-dev.lock
       - uses: docker/setup-buildx-action@v4
       - uses: docker/build-push-action@v7
         with:
@@ -134,7 +128,10 @@ jobs:
           tags: t6-drives:ci
           cache-from: type=gha,scope=t6-drives
           cache-to: type=gha,scope=t6-drives,mode=max
-      - run: .venv/bin/python tools/container_smoke.py t6-drives:ci
+      - name: Run container smoke test
+        run: |
+          IMAGE_ID=$(docker image inspect -f '{{.Id}}' t6-drives:ci)
+          python3 tools/container_smoke.py "$IMAGE_ID"
 
   macos-helper:
     needs: changes

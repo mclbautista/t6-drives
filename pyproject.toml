@@ -39,3 +39,6 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 py-modules = ["app", "gateway", "forms", "outbox", "custody", "catalog", "shipments", "reload", "runtime", "glossary", "present", "movement_photos", "attention", "today", "drives", "drive_page", "batch", "people", "projects", "log", "undo"]
+
+[tool.pytest.ini_options]
+pythonpath = [".", "tests"]

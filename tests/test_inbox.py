@@ -85,7 +85,7 @@ class InboxTests(DriveAppCase):
     def test_with_nothing_to_approve_there_are_no_approval_forms(self):
         html = self.text("/")
         self.assertIn("All clear", html)
-        self.assertNotIn("<form", html)
+        self.assertNotIn("<form", html.split("</header>", 1)[1])
 
     def test_guesses_show_drive_names_confidence_reasons_and_exact_marks_and_can_be_picked(self):
         first = self.api.add_drive(label="Synthetic blue master", serial="SYN-BLUE")

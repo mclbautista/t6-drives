@@ -170,7 +170,9 @@ class NoLocalDatabaseTests(DriveAppCase):
     def test_a_session_of_reads_and_writes_leaves_only_the_outbox_file(self):
         project = self.api.project("Synthetic show")
         drive = self.api.add_drive(label="Synthetic one")
-        self.assertEqual(self.text("/new").count("<form"), 1)
+        self.assertEqual(
+            self.text("/new").split("</header>", 1)[1].count("<form"), 1
+        )  # not the header search
         self.assertEqual(self.submit("/new", label="Synthetic two").status_code, 303)
         self.assertEqual(
             self.submit(

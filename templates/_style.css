@@ -548,3 +548,35 @@ details.pick .checklist { margin-top: var(--s2); }
   .pill { border-color: #000; color: #000; background: #fff; }
 }
 /* End Drives list */
+
+/* Command bar */
+.hsearch { flex: 0 1 15rem; min-width: 0; margin: 0; }
+.hsearch input { width: 100%; background: #1A1A1A; border: 1px solid #3A3A3A; color: #fff; border-radius: var(--radius); padding: 6px var(--s3); font: inherit; font-size: var(--fs-sm); }
+.hsearch input::placeholder { color: #9A9A9A; }
+.scan-btn { display: none; background: transparent; color: #fff; border: 1px solid #5A5A5A; border-radius: var(--radius); padding: 6px var(--s3); font: inherit; font-weight: 600; min-height: 44px; cursor: pointer; }
+@media (max-width: 640px) {
+  .hsearch { order: 4; flex-basis: 100%; }
+  .js .hsearch { display: none; }
+  .js .scan-btn { display: inline-flex; align-items: center; margin-left: auto; order: 1; }
+  .js .scan-btn + .waiting { margin-left: 0; }
+}
+.cmdk { position: fixed; inset: 0; z-index: 50; display: flex; align-items: flex-start; justify-content: center; padding: 12vh var(--s4) var(--s4); background: rgba(0, 0, 0, 0.55); }
+.cmdk[hidden] { display: none; }
+.cmdk-box { width: 100%; max-width: 38rem; max-height: 76vh; display: flex; flex-direction: column; background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45); overflow: hidden; }
+.cmdk-input { width: 100%; border: 0; border-bottom: 1px solid var(--border); background: transparent; color: inherit; font: inherit; font-size: var(--fs-lg); padding: var(--s4); outline: none; }
+.cmdk-list { overflow-y: auto; padding: var(--s2); }
+.cmdk-group { padding-bottom: var(--s2); }
+.cmdk-head { font-size: var(--fs-xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding: var(--s2) var(--s3); }
+.cmdk-list [role="option"] { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); padding: var(--s2) var(--s3); border-radius: var(--radius); color: var(--text); text-decoration: none; }
+.cmdk-list [role="option"][aria-selected="true"] { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--brand); }
+.cmdk-name { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.cmdk-note { color: var(--muted); font-size: var(--fs-sm); text-align: right; }
+.cmdk-none { color: var(--muted); padding: var(--s3); margin: 0; }
+.cmdk-help { color: var(--muted); font-size: var(--fs-xs); margin: 0; padding: var(--s2) var(--s4); border-top: 1px solid var(--border); }
+.scan-cam { padding-bottom: var(--s3); }
+.scan-cam video { width: 100%; max-height: 60vh; background: #000; }
+.scan-cam .btn { margin: 0 var(--s3); }
+.scan-toast { position: fixed; left: 50%; bottom: var(--s5); transform: translateX(-50%); z-index: 60; max-width: calc(100vw - 2 * var(--s4)); background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); border-left: 4px solid var(--brand); border-radius: var(--radius); padding: var(--s3) var(--s4); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); overflow-wrap: anywhere; }
+.scan-toast a { text-decoration: underline; }
+@media print { .cmdk, .scan-toast, .hsearch, .scan-btn { display: none; } }
+/* End Command bar */

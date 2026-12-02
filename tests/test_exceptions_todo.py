@@ -64,7 +64,9 @@ class TodoListTests(CorrectionCase):
     def test_with_nothing_to_do_there_is_no_button_and_no_group(self):
         html = self.text("/")
         self.assertIn("All clear", html)
-        self.assertNotIn("<form", html)
+        self.assertNotIn(
+            "<form", html.split("</header>", 1)[1]
+        )  # the header search is not a button here
         self.assertNotIn('data-group="fix"', html)
 
 

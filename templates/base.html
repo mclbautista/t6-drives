@@ -6,6 +6,7 @@
 <title>{% block title %}Drives{% endblock %} - Drives</title>
 <link rel="icon" type="image/png" href="/static/img/t6-mark.png">
 <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png">
+<script>document.documentElement.classList.add("js");</script>
 <style>
 @font-face {
   font-family: "Maven Pro";
@@ -28,6 +29,8 @@
 <a href="/projects"{% if path.startswith("/projects") %} aria-current="page"{% endif %}>Projects</a>
 <a href="/log"{% if path == "/log" or path.startswith("/movements") %} aria-current="page"{% endif %}>Log</a>
 </nav>
+<form class="hsearch" action="/drives" method="get" role="search"><label class="vh" for="h-q">Find a Drive</label><input id="h-q" name="q" type="search" placeholder="Find a Drive" autocomplete="off" enterkeyhint="search"></form>
+<button type="button" class="scan-btn" data-scan-phone>Scan</button>
 {% if waiting_state %}<a class="waiting waiting--{{ waiting_state }}" href="/outbox"><span aria-hidden="true">&#x27F3; </span>{{ words.WAITING_TO_SEND }}: {{ waiting_count }}</a>{% endif %}
 </div>
 </header>
@@ -307,6 +310,324 @@ releaseAndReceive();
   }
 })();
 /* End Drives list */
+
+/* ---- Command bar: jump anywhere with Cmd/Ctrl+K. Enhancement only: the header search form works without it. ---- */
+function commandBar() {
+  var ACTIONS = [
+    { name: "Release drives", url: "/shipments/new" },
+    { name: "Record custody", url: "/custody/receive" },
+    { name: "New drive", url: "/new" },
+    { name: "Reload from sheet", url: "/exceptions/reload" }
+  ];
+  var mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  var shell = null, field, list, found = [], active = 0, latest = 0, wait, returnTo;
+
+  var hint = document.getElementById("h-q");
+  if (hint) hint.placeholder = "Find a Drive  " + (mac ? "\u2318K" : "Ctrl K");
+
+  function build() {
+    shell = document.createElement("div");
+    shell.className = "cmdk";
+    shell.innerHTML =
+      '<div class="cmdk-box" role="dialog" aria-modal="true" aria-label="Command bar">' +
+      '<input class="cmdk-input" type="text" role="combobox" aria-expanded="true" aria-controls="cmdk-list"' +
+      ' aria-label="Search Drives, Projects and actions" placeholder="Find a Drive, a Project or an action" autocomplete="off" spellcheck="false">' +
+      '<div class="cmdk-list" id="cmdk-list" role="listbox" aria-label="Results"></div>' +
+      '<p class="cmdk-help" aria-hidden="true">\u2191 \u2193 to move, Enter to open, Esc to close</p></div>';
+    document.body.appendChild(shell);
+    field = shell.querySelector("input");
+    list = shell.querySelector(".cmdk-list");
+    field.addEventListener("input", function () {
+      clearTimeout(wait);
+      wait = setTimeout(search, 120);
+      render([], []);
+    });
+    field.addEventListener("keydown", function (event) {
+      var rows = list.querySelectorAll('[role="option"]');
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        if (!rows.length) return;
+        move((active + (event.key === "ArrowDown" ? 1 : rows.length - 1)) % rows.length);
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        if (rows[active]) go(rows[active].getAttribute("href"));
+        else if (field.value.trim()) go("/drives?q=" + encodeURIComponent(field.value.trim()));
+      } else if (event.key === "Tab") {
+        event.preventDefault();
+      }
+    });
+    shell.addEventListener("mousedown", function (event) {
+      if (event.target === shell) { event.preventDefault(); close(); }
+    });
+    list.addEventListener("mousemove", function (event) {
+      var row = event.target.closest ? event.target.closest('[role="option"]') : null;
+      if (!row) return;
+      var rows = Array.prototype.slice.call(list.querySelectorAll('[role="option"]'));
+      var at = rows.indexOf(row);
+      if (at >= 0 && at !== active) move(at);
+    });
+  }
+
+  function go(url) { close(); window.location.href = url; }
+
+  function move(to) {
+    var rows = list.querySelectorAll('[role="option"]');
+    active = to;
+    Array.prototype.forEach.call(rows, function (row, i) {
+      row.setAttribute("aria-selected", i === to ? "true" : "false");
+      if (i === to) {
+        field.setAttribute("aria-activedescendant", row.id);
+        if (row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
+      }
+    });
+  }
+
+  function option(id, url, title, note) {
+    var row = document.createElement("a");
+    row.id = "cmdk-" + id;
+    row.setAttribute("role", "option");
+    row.setAttribute("aria-selected", "false");
+    row.href = url;
+    var name = document.createElement("span");
+    name.className = "cmdk-name";
+    name.textContent = title;
+    row.appendChild(name);
+    if (note) {
+      var more = document.createElement("span");
+      more.className = "cmdk-note";
+      more.textContent = note;
+      row.appendChild(more);
+    }
+    return row;
+  }
+
+  function group(name, rows) {
+    if (!rows.length) return;
+    var box = document.createElement("div");
+    box.className = "cmdk-group";
+    box.setAttribute("role", "group");
+    box.setAttribute("aria-label", name);
+    var head = document.createElement("div");
+    head.className = "cmdk-head";
+    head.setAttribute("aria-hidden", "true");
+    head.textContent = name;
+    box.appendChild(head);
+    rows.forEach(function (row) { box.appendChild(row); });
+    list.appendChild(box);
+  }
+
+  function render(drives, projects) {
+    var text = field.value.trim().toLowerCase();
+    var actions = ACTIONS.filter(function (a) { return a.name.toLowerCase().indexOf(text) >= 0; });
+    list.textContent = "";
+    group("Drives", drives.map(function (d, i) {
+      return option("d" + i, d.url, d.label, [d.serial, d.status].filter(Boolean).join(" \u00b7 "));
+    }));
+    group("Projects", projects.map(function (p, i) {
+      return option("p" + i, p.url, p.name, p.out ? p.out + " out" : "");
+    }));
+    group("Actions", actions.map(function (a, i) { return option("a" + i, a.url, a.name, ""); }));
+    var any = list.querySelectorAll('[role="option"]').length;
+    if (!any && text) {
+      var none = document.createElement("p");
+      none.className = "cmdk-none";
+      none.textContent = "Nothing matches. Press Enter to search Drives for \u201c" + field.value.trim() + "\u201d.";
+      list.appendChild(none);
+    }
+    field.removeAttribute("aria-activedescendant");
+    if (any) move(0);
+  }
+
+  function json(url) {
+    return fetch(url, { headers: { Accept: "application/json" } })
+      .then(function (r) { return r.ok ? r.json() : {}; })
+      .catch(function () { return {}; });
+  }
+
+  function search() {
+    var text = field.value.trim();
+    var mine = ++latest;
+    if (!text) { render([], []); return; }
+    var q = encodeURIComponent(text);
+    Promise.all([json("/drives?q=" + q), json("/projects?q=" + q)]).then(function (both) {
+      if (mine !== latest) return;
+      render(both[0].drives || [], both[1].projects || []);
+    });
+  }
+
+  function open() {
+    if (!shell) build();
+    if (shell.hidden === false && shell.classList.contains("is-open")) return;
+    returnTo = document.activeElement;
+    shell.hidden = false;
+    shell.classList.add("is-open");
+    field.value = "";
+    render([], []);
+    field.focus();
+  }
+
+  function close() {
+    if (!shell || !shell.classList.contains("is-open")) return;
+    clearTimeout(wait);
+    latest++;
+    shell.classList.remove("is-open");
+    shell.remove();
+    shell = null;
+    if (returnTo && returnTo.focus) returnTo.focus();
+  }
+
+  document.addEventListener("keydown", function (event) {
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      if (shell) close(); else open();
+    } else if (event.key === "Escape" && shell) {
+      event.preventDefault();
+      close();
+    }
+  });
+  window.driveCommandBar = { open: open, close: close };
+}
+commandBar();
+/* ---- end Command bar ---- */
+
+/* ---- Scanner: a USB scanner types a code in a burst of keys (30 ms apart or less) and ends with Enter. ---- */
+function scannerBurst() {
+  var GAP = 30, MIN = 3;
+  var text = "", last = 0, toast = null, hideToast;
+  // Other shortcuts can ask whether a burst is under way, and leave the keys alone while it is.
+  window.driveScanner = { inBurst: function () { return text.length > 0 && performance.now() - last <= GAP; } };
+
+  function typing(node) {
+    if (!node || !node.tagName) return false;
+    return /^(INPUT|SELECT|TEXTAREA)$/.test(node.tagName) || node.isContentEditable;
+  }
+
+  function say(message, url, linkText) {
+    if (toast) toast.remove();
+    toast = document.createElement("div");
+    toast.className = "scan-toast";
+    toast.setAttribute("role", "status");
+    toast.appendChild(document.createTextNode(message + " "));
+    if (url) {
+      var link = document.createElement("a");
+      link.href = url;
+      link.textContent = linkText;
+      toast.appendChild(link);
+    }
+    document.body.appendChild(toast);
+    clearTimeout(hideToast);
+    hideToast = setTimeout(function () { if (toast) { toast.remove(); toast = null; } }, 6000);
+  }
+
+  function open(raw) {
+    var code = raw.trim();
+    var at = code.indexOf("/qr/");
+    if (at >= 0) { window.location.href = "/qr/" + code.slice(at + 4).replace(/^\/+|\/+$/g, ""); return; }
+    fetch("/drives?q=" + encodeURIComponent(code), { headers: { Accept: "application/json" } })
+      .then(function (r) { return r.ok ? r.json() : {}; })
+      .catch(function () { return {}; })
+      .then(function (found) {
+        if (found.exact) window.location.href = found.exact;
+        else say("No Drive with " + code + ".", "/drives?q=" + encodeURIComponent(code), "Search for it");
+      });
+  }
+  window.driveScanner.open = open;
+
+  document.addEventListener("keydown", function (event) {
+    if (typing(event.target) || event.metaKey || event.ctrlKey || event.altKey) { text = ""; return; }
+    var now = performance.now();
+    if (event.key === "Enter") {
+      var burst = text.length >= MIN && now - last <= GAP;
+      var code = text;
+      text = "";
+      if (burst) { event.preventDefault(); event.stopImmediatePropagation(); open(code); }
+      return;
+    }
+    if (event.key.length !== 1) {
+      if (!/^(Shift|CapsLock|AltGraph|Dead)$/.test(event.key)) text = "";
+      return;
+    }
+    if (text && now - last > GAP) text = "";
+    if (text) { event.preventDefault(); event.stopImmediatePropagation(); }
+    text += event.key;
+    last = now;
+  }, true);
+}
+scannerBurst();
+/* ---- end Scanner ---- */
+
+/* ---- Phone Scan: the camera where the browser can read codes, else the Drives search box. ---- */
+function phoneScan() {
+  var button = document.querySelector("[data-scan-phone]");
+  if (!button) return;
+
+  function search() {
+    var box = document.getElementById("f-q");
+    if (box) { box.focus(); box.select(); } else { window.location.href = "/drives"; }
+  }
+
+  function camera() {
+    var stream = null, timer = null, shell = document.createElement("div");
+    shell.className = "cmdk";
+    shell.innerHTML =
+      '<div class="cmdk-box scan-cam" role="dialog" aria-modal="true" aria-label="Scan a Drive label">' +
+      '<video playsinline muted></video><p class="cmdk-help">Point the camera at the Drive label.</p>' +
+      '<button type="button" class="btn">Cancel</button></div>';
+    var video = shell.querySelector("video");
+    function stop() {
+      clearInterval(timer);
+      if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+      shell.remove();
+    }
+    shell.querySelector("button").addEventListener("click", stop);
+    var detector;
+    try { detector = new BarcodeDetector({ formats: ["qr_code", "code_128", "code_39", "ean_13"] }); }
+    catch (e) { try { detector = new BarcodeDetector(); } catch (e2) { search(); return; } }
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }).then(function (media) {
+      stream = media;
+      document.body.appendChild(shell);
+      video.srcObject = media;
+      var playing = video.play();
+      if (playing && playing.catch) playing.catch(function () {});
+      var busy = false;
+      timer = setInterval(function () {
+        if (busy) return;
+        busy = true;
+        detector.detect(video).then(function (codes) {
+          busy = false;
+          if (codes && codes.length && codes[0].rawValue) { stop(); window.driveScanner.open(codes[0].rawValue); }
+        }, function () { busy = false; });
+      }, 250);
+    }, search);
+  }
+
+  button.addEventListener("click", function () {
+    if ("BarcodeDetector" in window && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) camera();
+    else search();
+  });
+}
+phoneScan();
+/* ---- end Phone Scan ---- */
+
+/* ---- Prefetch: hovering a Drive row warms its page. ---- */
+(function prefetchDrives() {
+  var seen = {};
+  function warm(event) {
+    var row = event.target.closest ? event.target.closest(".drives-table tbody tr") : null;
+    var link = row ? row.querySelector('a[href^="/drive/"]') : null;
+    if (!link) return;
+    var url = link.getAttribute("href");
+    if (seen[url]) return;
+    seen[url] = true;
+    var tag = document.createElement("link");
+    tag.rel = "prefetch";
+    tag.href = url;
+    document.head.appendChild(tag);
+  }
+  document.addEventListener("mouseover", warm);
+  document.addEventListener("focusin", warm);
+})();
+/* ---- end Prefetch ---- */
 </script>
 </body>
 </html>

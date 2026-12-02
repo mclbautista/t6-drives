@@ -68,8 +68,9 @@ class PrimaryActionTests(DrivePageCase):
         )
         html = self.page(drive)
         self.assertEqual(self.primary(drive), [])
+        shown = re.sub(r"<script>.*?</script>", "", html, flags=re.DOTALL)  # the command bar's list
         for absent in ("Release<", "Receive back", "Record custody"):
-            self.assertNotIn(absent, html)
+            self.assertNotIn(absent, shown)
         self.assertIn(f'href="/drive/{drive}/edit"', html)
 
     def test_the_header_has_breadcrumb_title_serial_edit_and_more(self):

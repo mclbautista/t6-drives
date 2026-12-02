@@ -392,6 +392,7 @@ ul.plain { list-style: none; margin: 0 0 var(--s4); padding: 0; display: grid; g
   .drives-table .serial-copy, .drives-table .serial--suspected { display: inline-block; }
   .drives-table .d-status { flex: none; order: 2; }
   .drives-table .c-with, .drives-table .c-since, .drives-table .c-project { font-size: var(--fs-sm); color: var(--muted); }
+  .drives-table td.is-empty { display: none; }
   .drives-table .c-with { order: 4; }
   .drives-table .c-since { order: 5; }
   .drives-table .c-project { order: 6; flex: 1 1 0; }

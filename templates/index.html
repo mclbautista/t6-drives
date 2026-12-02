@@ -28,9 +28,9 @@
 <div class="field df-select"><label class="vh" for="f-place">Place</label><select id="f-place" name="office_location"><option value="">Any place</option>{% for choice in places %}<option {% if place.casefold() == choice.casefold() %}selected{% endif %}>{{ choice }}</option>{% endfor %}{% if place and place.upper() not in places %}<option selected>{{ place }}</option>{% endif %}</select></div>
 <button class="btn">Find</button>
 <nav class="views" aria-label="Views" id="drive-views" data-live>
-<a href="{{ href({'status': 'released', 'overdue': '1', 'review': '', 'page': ''}) }}"{% if overdue %} aria-current="true"{% endif %}>Out more than 30 days</a>
-<a href="/drives?review=yes">Needs review</a>
-<a href="/drives?status=unknown">Unknown status</a>
+<a href="{{ href({'status': 'released', 'overdue': '1', 'review': '', 'page': ''}) }}"{% if overdue %} aria-current="true"{% endif %}>{% if threshold %}Out more than {{ threshold }} days{% else %}Out too long{% endif %}</a>
+<a href="/drives?review=yes"{% if reviewing == "yes" and not current and not overdue and not q and not project %} aria-current="true"{% endif %}>Needs review</a>
+<a href="/drives?status=unknown"{% if current == "unknown" and not reviewing and not overdue and not q and not project %} aria-current="true"{% endif %}>Unknown status</a>
 </nav>
 </form>
 <div class="toolbar">
@@ -47,9 +47,9 @@
 <td class="c-drive"><a class="c-id" href="/drive/{{ d.id }}">{{ d.label or 'No label' }}</a>
 {% if d.serial %}<button type="button" class="serial serial-copy" data-copy="{{ d.serial }}" title="Click to copy">{{ d.serial }}</button><span class="copied" aria-live="polite"></span>{% endif %}{% if d.suspected_serial %}<span class="serial serial--suspected">Serial to check: {{ d.suspected_serial }}</span>{% endif %}{% if not d.serial and not d.suspected_serial %}<span class="muted">No serial</span>{% endif %}</td>
 <td class="d-status"><span class="pill pill--{{ d.status|status_tone }}">{{ d.status|status_label }}</span>{% if d.needs_review %}{{ review_chip() }}{% endif %}{% if d.ownership == 't6' %}<span class="chip chip--own">T6 owned</span>{% endif %}</td>
-<td class="c-with">{% if d.status == 'released' and d.holder %}{{ d.holder }}{% elif d.status == 'in custody' and d.office_location %}{{ d.office_location }}{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
-<td class="num c-since"{% if d.last_movement_on %} title="{{ d.last_movement_on|full_date }}"{% endif %}>{% if d.last_movement_on %}<span class="since-age" data-date="{{ d.last_movement_on|human_date }}">{{ d.last_movement_on|relative_age(now) }}</span>{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
-<td class="c-project">{% set names = [] %}{% for a in d.open_assignments %}{% set _ = names.append(display(a.project)|replace("Unresolved: ", "")) if display(a.project)|replace("Unresolved: ", "") not in names %}{% endfor %}{% if names %}{{ names|join(", ") }}{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
+<td class="c-with{% if not (d.status == 'released' and d.holder) and not (d.status == 'in custody' and d.office_location) %} is-empty{% endif %}">{% if d.status == 'released' and d.holder %}{{ d.holder }}{% elif d.status == 'in custody' and d.office_location %}{{ d.office_location }}{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
+<td class="num c-since{% if not d.last_movement_on %} is-empty{% endif %}"{% if d.last_movement_on %} title="{{ d.last_movement_on|full_date }}"{% endif %}>{% if d.last_movement_on %}<span class="since-age" data-date="{{ d.last_movement_on|human_date }}">{{ d.last_movement_on|relative_age }}</span>{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
+<td class="c-project{% if not d.open_assignments %} is-empty{% endif %}">{% set names = [] %}{% for a in d.open_assignments %}{% set _ = names.append(display(a.project)|replace("Unresolved: ", "")) if display(a.project)|replace("Unresolved: ", "") not in names %}{% endfor %}{% if names %}{{ names|join(", ") }}{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
 </tr>{% endfor %}
 </tbody>
 </table>

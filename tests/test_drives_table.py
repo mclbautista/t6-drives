@@ -7,7 +7,7 @@ from html import unescape
 from urllib.parse import urlencode
 
 from support import DriveAppCase
-from t6.verbs import DriveReleaseInput
+from t6.verbs import DriveOverdueInput, DriveReleaseInput
 
 MANILA = timezone(timedelta(hours=8))
 
@@ -27,6 +27,11 @@ def cells(row: str) -> list[str]:
 
 
 class TableCase(DriveAppCase):
+    def out_view(self) -> str:
+        """The view's label, with the threshold the API reports."""
+        days = self.api.read("drive_overdue", DriveOverdueInput)["threshold_days"]
+        return f"Out more than {days} days"
+
     def release(self, drive: str, project: str, party: str, on: str) -> None:
         self.api.write(
             "drive_release",
@@ -140,16 +145,18 @@ class FilterTests(TableCase):
         self.assertIn(f'<option value="{one}"', html)
         self.assertIn("Any Project", html)
         self.assertIn("Any place", html)
-        for name in ("Out more than 30 days", "Needs review", "Unknown status"):
+        for name in (self.out_view(), "Needs review", "Unknown status"):
             self.assertRegex(html, rf'<a[^>]*href="/drives\?[^"]*"[^>]*>{name}</a>')
         self.assertEqual(
             html.count('name="status"'), html.count('<input type="hidden" name="status"')
         )
 
-    def test_out_more_than_30_days_view(self):
+    def test_out_more_than_the_overdue_threshold_view(self):
         b = self.seed()[3]
         html = self.text("/drives")
-        link = re.search(r'<a[^>]*href="(/drives\?[^"]*)"[^>]*>Out more than 30 days</a>', html)
+        link = re.search(
+            r'<a[^>]*href="(/drives\?[^"]*)"[^>]*>' + re.escape(self.out_view()) + "</a>", html
+        )
         assert link is not None
         self.assertEqual(self.shown(unescape(link.group(1))[len("/drives") :]), [b])
 
@@ -161,7 +168,37 @@ class FilterTests(TableCase):
             assert link is not None, name
             self.assertEqual(self.shown(unescape(link.group(1))[len("/drives") :]), expected, name)
 
-    def test_a_chip_clears_the_out_more_than_30_days_view(self):
+    def test_without_the_overdue_answer_the_view_names_no_number(self):
+        from unittest.mock import patch
+
+        from t6.server.app import Response
+
+        self.seed()
+        original = self.api.api
+
+        def no_overdue(request):
+            if request.path == "/v1/drive/overdue":
+                return Response(503, {"error": "down"})
+            return original(request)
+
+        with patch.object(self.api, "api", side_effect=no_overdue):
+            html = self.text("/drives")
+        self.assertIn(">Out too long</a>", html)
+        self.assertNotRegex(html, r"Out more than \d+")
+
+    def test_the_active_saved_view_is_marked(self):
+        self.seed()
+        for name, query in (
+            ("Needs review", "?review=yes"),
+            ("Unknown status", "?status=unknown"),
+            (self.out_view(), "?status=released&overdue=1"),
+        ):
+            html = self.text("/drives" + query)
+            views = re.search(r'<nav[^>]*aria-label="Views".*?</nav>', html, re.DOTALL)
+            assert views is not None
+            self.assertRegex(views.group(), rf'<a[^>]*aria-current="true"[^>]*>{name}</a>', name)
+
+    def test_a_chip_clears_the_out_too_long_view(self):
         self.seed()
         html = self.text("/drives?status=released&overdue=1")
         chip = re.search(r'<a[^>]*href="([^"]*)"[^>]*>In custody</a>', html)

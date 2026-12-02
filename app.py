@@ -7,7 +7,7 @@ import math
 import re
 import secrets
 from collections.abc import Mapping
-from datetime import UTC, date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime
 from typing import Any
 from urllib.parse import urlencode
 
@@ -84,8 +84,6 @@ PROJECT_SORTS = {
 PROJECT_KINDS = {"registered": "Registered", "name_only": "Name only, not linked to a Project yet"}
 PLACES = ("TABLE", "CABINET", "SHELF", "BOX")
 DRIVE_SORTS = ("drive", "since")
-OVERDUE_DAYS = 30  # a Drive out longer than this is overdue, as t6 counts it
-MANILA = timezone(timedelta(hours=8), "Asia/Manila")
 KEEP = "keep"  # a select choice that sends nothing for that fact
 ID = re.compile(
     r"[A-Za-z0-9_-]{1,80}"
@@ -112,14 +110,6 @@ def last_moved(drive: Mapping[str, Any]) -> date | None:
         return date.fromisoformat(drive.get("last_movement_on") or "")
     except ValueError:
         return None
-
-
-def days_out(drive: Mapping[str, Any], today: datetime) -> int:
-    """Whole days since a released Drive left; 0 for a Drive that is not out or has no date."""
-    moved = last_moved(drive)
-    if drive.get("status") != "released" or moved is None:
-        return 0
-    return (today.date() - moved).days
 
 
 def sort_drives(drives: list[Any], by: str, direction: str) -> list[Any]:
@@ -311,12 +301,17 @@ def create_app(
         page = (
             int(raw_page) if raw_page.isascii() and raw_page.isdigit() and int(raw_page) >= 1 else 1
         )
-        today = datetime.now(MANILA)
+        try:
+            out = gateway.read("drive_overdue", DriveOverdueInput())
+            threshold: int | None = out["threshold_days"]
+            overdue_ids = {item["drive_id"] for item in out["overdue"]}
+        except (ApiUnavailable, ApiRefused):
+            threshold, overdue_ids = None, set()
         if sort or overdue:
             # The API cannot sort or measure days out, so take every match and page it here.
             everything = gateway.read("drive_list", DriveListInput(**filters))["drives"]
             if overdue:
-                everything = [d for d in everything if days_out(d, today) > OVERDUE_DAYS]
+                everything = [d for d in everything if d["id"] in overdue_ids]
             if sort:
                 everything = sort_drives(everything, sort, direction)
             total_drives = len(everything)
@@ -364,7 +359,7 @@ def create_app(
             direction=direction,
             overdue=overdue,
             places=PLACES,
-            now=today,
+            threshold=threshold,
             projects=gateway.projects(),
             display=gateway.project_display,
         )

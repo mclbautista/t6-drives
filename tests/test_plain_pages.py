@@ -146,6 +146,8 @@ class PlainPageCase(DriveAppCase):
             "/drives",
             "/drives?q=plain",
             "/drives?status=released",
+            "/drives?status=released&overdue=1&sort=since&dir=desc",
+            "/drives?sort=drive",
             "/new",
             "/projects",
             "/projects?q=syn&out=1&kind=name_only&sort=total",

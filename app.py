@@ -7,7 +7,7 @@ import math
 import re
 import secrets
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlencode
 
@@ -18,6 +18,7 @@ from t6.verbs import (
     Done,
     DriveCaptureReadInput,
     DriveExceptionsInput,
+    DriveFindInput,
     DriveGetInput,
     DriveInboxInput,
     DriveListInput,
@@ -82,6 +83,9 @@ PROJECT_SORTS = {
 }
 PROJECT_KINDS = {"registered": "Registered", "name_only": "Name only, not linked to a Project yet"}
 PLACES = ("TABLE", "CABINET", "SHELF", "BOX")
+DRIVE_SORTS = ("drive", "since")
+OVERDUE_DAYS = 30  # a Drive out longer than this is overdue, as t6 counts it
+MANILA = timezone(timedelta(hours=8), "Asia/Manila")
 KEEP = "keep"  # a select choice that sends nothing for that fact
 ID = re.compile(
     r"[A-Za-z0-9_-]{1,80}"
@@ -100,6 +104,38 @@ def sheet_url(workbook: str) -> str | None:
 def todo_group(name: str, items: list[Any], one: str, many: str) -> dict[str, Any]:
     """One group of the Exceptions to-do list: its name, how many items, and the count in words."""
     return {"name": name, "count": len(items), "summary": one if len(items) == 1 else many}
+
+
+def last_moved(drive: Mapping[str, Any]) -> date | None:
+    """The day of a Drive's last custody Movement, or None when it has none or none that is dated."""
+    try:
+        return date.fromisoformat(drive.get("last_movement_on") or "")
+    except ValueError:
+        return None
+
+
+def days_out(drive: Mapping[str, Any], today: datetime) -> int:
+    """Whole days since a released Drive left; 0 for a Drive that is not out or has no date."""
+    moved = last_moved(drive)
+    if drive.get("status") != "released" or moved is None:
+        return 0
+    return (today.date() - moved).days
+
+
+def sort_drives(drives: list[Any], by: str, direction: str) -> list[Any]:
+    """Drives by label or by last Movement date; a Drive with none of it goes last either way."""
+    flip = direction == "desc"
+    if by == "drive":
+        named = [d for d in drives if (d.get("label") or "").strip()]
+        bare = [d for d in drives if not (d.get("label") or "").strip()]
+        named.sort(
+            key=lambda d: (d["label"].casefold(), d.get("serial") or "", d["id"]), reverse=flip
+        )
+        return named + bare
+    dated = [(moved, d) for d in drives if (moved := last_moved(d)) is not None]
+    undated = [d for d in drives if last_moved(d) is None]
+    dated.sort(key=lambda pair: (pair[0], pair[1]["id"]), reverse=flip)
+    return [d for _, d in dated] + undated
 
 
 def create_app(
@@ -254,12 +290,20 @@ def create_app(
         status = request.args.get("status", "")
         project = request.args.get("project", "")
         review = request.args.get("review", "")
+        sort = request.args.get("sort", "")
+        sort = sort if sort in DRIVE_SORTS else ""
+        direction = "desc" if request.args.get("dir") == "desc" else "asc"
+        overdue = request.args.get("overdue") == "1"
+        if q:
+            target = exact_scan(q)
+            if target:
+                return redirect("/drive/" + target, code=303)
         filters: dict[str, Any] = {
             "q": q or None,
             "serial": request.args.get("serial", "").strip() or None,
             "needs_review": {"yes": True, "no": False}.get(review),
             "project": project or None,
-            "status": status or None,
+            "status": ("released" if overdue else status) or None,
             "office_location": request.args.get("office_location", "").strip() or None,
         }
         filtered = any(value is not None for value in filters.values())
@@ -267,27 +311,41 @@ def create_app(
         page = (
             int(raw_page) if raw_page.isascii() and raw_page.isdigit() and int(raw_page) >= 1 else 1
         )
-        start = (page - 1) * PAGE_SIZE
-        listed = gateway.read(
-            "drive_list", DriveListInput(**filters, limit=PAGE_SIZE, offset=start)
-        )
-        drives = listed["drives"]
-        if "total" not in listed:
-            # An API older than t6 0.6.22 ignores limit and offset and returns every Drive.
-            total_drives = len(drives)
+        today = datetime.now(MANILA)
+        if sort or overdue:
+            # The API cannot sort or measure days out, so take every match and page it here.
+            everything = gateway.read("drive_list", DriveListInput(**filters))["drives"]
+            if overdue:
+                everything = [d for d in everything if days_out(d, today) > OVERDUE_DAYS]
+            if sort:
+                everything = sort_drives(everything, sort, direction)
+            total_drives = len(everything)
             total_pages = max(1, math.ceil(total_drives / PAGE_SIZE))
             page = min(page, total_pages)
             start = (page - 1) * PAGE_SIZE
-            drives = drives[start : start + PAGE_SIZE]
+            drives = everything[start : start + PAGE_SIZE]
         else:
-            total_drives = listed["total"]
-            total_pages = max(1, math.ceil(total_drives / PAGE_SIZE))
-            if page > total_pages:
-                page = total_pages
+            start = (page - 1) * PAGE_SIZE
+            listed = gateway.read(
+                "drive_list", DriveListInput(**filters, limit=PAGE_SIZE, offset=start)
+            )
+            drives = listed["drives"]
+            if "total" not in listed:
+                # An API older than t6 0.6.22 ignores limit and offset and returns every Drive.
+                total_drives = len(drives)
+                total_pages = max(1, math.ceil(total_drives / PAGE_SIZE))
+                page = min(page, total_pages)
                 start = (page - 1) * PAGE_SIZE
-                drives = gateway.read(
-                    "drive_list", DriveListInput(**filters, limit=PAGE_SIZE, offset=start)
-                )["drives"]
+                drives = drives[start : start + PAGE_SIZE]
+            else:
+                total_drives = listed["total"]
+                total_pages = max(1, math.ceil(total_drives / PAGE_SIZE))
+                if page > total_pages:
+                    page = total_pages
+                    start = (page - 1) * PAGE_SIZE
+                    drives = gateway.read(
+                        "drive_list", DriveListInput(**filters, limit=PAGE_SIZE, offset=start)
+                    )["drives"]
         start_index = start + 1 if drives else 0
         end_index = start + len(drives)
         return render_template(
@@ -302,9 +360,26 @@ def create_app(
             q=q,
             status=status,
             project=project,
+            sort=sort,
+            direction=direction,
+            overdue=overdue,
+            places=PLACES,
+            now=today,
             projects=gateway.projects(),
             display=gateway.project_display,
         )
+
+    def exact_scan(text: str) -> str | None:
+        """The one Drive whose accepted serial or QR code is exactly what was typed or scanned."""
+        for key in ("serial", "qr_code"):
+            try:
+                found = gateway.read("drive_find", DriveFindInput(**{key: text}))["matches"]
+            except ApiRefused:
+                continue
+            hits = [m for m in found if m.get("match") in ("accepted", "qr_code")]
+            if len(hits) == 1:
+                return str(hits[0]["id"])
+        return None
 
     @app.get("/projects")
     def projects_list():

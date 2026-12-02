@@ -58,6 +58,111 @@
     }, 150);
   });
 })();
+
+/* Drives list: live search, click-to-copy serial, row density */
+(function drivesList() {
+  var form = document.querySelector("[data-live-search]");
+  if (!form) return;
+  var box = form.querySelector('input[name="q"]');
+  var wait, latest = 0;
+  var root = document.documentElement;
+
+  if (box && box.value && document.activeElement === box) box.setSelectionRange(box.value.length, box.value.length);
+
+  function address() {
+    var params = new URLSearchParams();
+    new FormData(form).forEach(function (value, key) { if (value !== "") params.append(key, value); });
+    var text = params.toString();
+    return "/drives" + (text ? "?" + text : "");
+  }
+
+  function swap(url) {
+    var mine = ++latest;
+    fetch(url, { headers: { Accept: "text/html" } })
+      .then(function (r) {
+        if (new URL(r.url).pathname !== "/drives") { window.location.href = r.url; return null; }
+        return r.ok ? r.text() : null;
+      })
+      .then(function (html) {
+        if (html === null || mine !== latest) return;
+        var next = new DOMParser().parseFromString(html, "text/html");
+        document.querySelectorAll("[data-live]").forEach(function (part) {
+          var fresh = next.getElementById(part.id);
+          if (fresh) part.innerHTML = fresh.innerHTML;
+        });
+        history.replaceState(null, "", url);
+      })
+      .catch(function () {});
+  }
+
+  function later() {
+    clearTimeout(wait);
+    wait = setTimeout(function () { swap(address()); }, 200);
+  }
+
+  form.addEventListener("input", function (event) {
+    if (event.target === box) later();
+  });
+  form.addEventListener("change", function (event) {
+    if (event.target.tagName === "SELECT") swap(address());
+  });
+  form.addEventListener("submit", function (event) {
+    event.preventDefault();
+    clearTimeout(wait);
+    swap(address());
+  });
+
+  document.addEventListener("click", function (event) {
+    var serial = event.target.closest ? event.target.closest("[data-copy]") : null;
+    if (!serial) return;
+    var note = serial.nextElementSibling;
+    function done() {
+      if (!note) return;
+      note.textContent = "Copied";
+      setTimeout(function () { note.textContent = ""; }, 1500);
+    }
+    function fallback() {
+      var area = document.createElement("textarea");
+      area.value = serial.getAttribute("data-copy");
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) {}
+      document.body.removeChild(area);
+      if (ok) done();
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(serial.getAttribute("data-copy")).then(done, fallback);
+    } else {
+      fallback();
+    }
+  });
+
+  var density = document.querySelector(".density");
+  function setDensity(choice) {
+    root.setAttribute("data-density", choice);
+    if (density) density.querySelectorAll("button").forEach(function (b) {
+      b.setAttribute("aria-pressed", b.getAttribute("data-density") === choice ? "true" : "false");
+    });
+  }
+  var saved = null;
+  try { saved = localStorage.getItem("drives.density"); } catch (e) {}
+  setDensity(saved === "compact" ? "compact" : "comfortable");
+  if (density) {
+    density.hidden = false;
+    density.addEventListener("click", function (event) {
+      var button = event.target.closest("button[data-density]");
+      if (!button) return;
+      var choice = button.getAttribute("data-density");
+      setDensity(choice);
+      try { localStorage.setItem("drives.density", choice); } catch (e) {}
+    });
+  }
+})();
+/* End Drives list */
 </script>
 </body>
 </html>

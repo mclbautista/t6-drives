@@ -138,7 +138,7 @@ class NowStripTests(DrivePageCase):
         self.assertEqual((self.strip(bare)["At"], self.strip(bare)["Place"]), ("—", "—"))
 
     def test_the_details_card_and_the_conflict_table_name_a_studio_owner_alike(self):
-        from app import ownership_text
+        from drive_page import ownership_text
 
         record = {"ownership": "studio", "owner_studio_id": "studio-1"}
         self.assertEqual(ownership_text(record), "studio-1")

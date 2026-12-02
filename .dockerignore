@@ -14,6 +14,15 @@
 !movement_photos.py
 !glossary.py
 !present.py
+!attention.py
+!today.py
+!drives.py
+!drive_page.py
+!batch.py
+!people.py
+!projects.py
+!log.py
+!undo.py
 !templates/
 !templates/*.html
 !templates/*.css

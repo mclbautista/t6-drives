@@ -12,7 +12,7 @@ RUN pip install --no-cache-dir --no-index /wheels/*.whl && rm -rf /wheels \
     && groupadd --gid 10001 drives && useradd --uid 10001 --gid 10001 --no-create-home drives \
     && mkdir /data && chown 10001:10001 /data && chmod 700 /data
 WORKDIR /app
-COPY app.py gateway.py forms.py outbox.py custody.py catalog.py shipments.py reload.py runtime.py glossary.py present.py movement_photos.py ./
+COPY app.py gateway.py forms.py outbox.py custody.py catalog.py shipments.py reload.py runtime.py glossary.py present.py movement_photos.py attention.py today.py drives.py drive_page.py batch.py people.py projects.py log.py undo.py ./
 COPY templates ./templates
 COPY static ./static
 USER 10001:10001

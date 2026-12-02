@@ -1,7 +1,7 @@
 """Drives: the inventory list, its filters and paging, and the command bar's Drive search."""
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from datetime import date
 from typing import Any
 
@@ -17,30 +17,6 @@ from present import plain_project
 DRIVE_SORTS = ("drive", "since")
 PAGE_SIZE = 50
 DRIVE_FILTERS = ("q", "serial", "status", "project", "review", "office_location", "page")
-
-
-def last_moved(drive: Mapping[str, Any]) -> date | None:
-    """The day of a Drive's last custody Movement, or None when it has none or none that is dated."""
-    try:
-        return date.fromisoformat(drive.get("last_movement_on") or "")
-    except ValueError:
-        return None
-
-
-def sort_drives(drives: list[Any], by: str, direction: str) -> list[Any]:
-    """Drives by label or by last Movement date; a Drive with none of it goes last either way."""
-    flip = direction == "desc"
-    if by == "drive":
-        named = [d for d in drives if (d.get("label") or "").strip()]
-        bare = [d for d in drives if not (d.get("label") or "").strip()]
-        named.sort(
-            key=lambda d: (d["label"].casefold(), d.get("serial") or "", d["id"]), reverse=flip
-        )
-        return named + bare
-    dated = [(moved, d) for d in drives if (moved := last_moved(d)) is not None]
-    undated = [d for d in drives if last_moved(d) is None]
-    dated.sort(key=lambda pair: (pair[0], pair[1]["id"]), reverse=flip)
-    return [d for _, d in dated] + undated
 
 
 def register_drives(app: Flask, gateway: Gateway, csrf: Callable[[], str]) -> None:
@@ -78,28 +54,21 @@ def register_drives(app: Flask, gateway: Gateway, csrf: Callable[[], str]) -> No
         try:
             need = attention(gateway)
             threshold = need["threshold_days"]
-            overdue_ids = {item["drive_id"] for item in need["overdue"]}
         except (ApiUnavailable, ApiRefused):
-            threshold, overdue_ids, overdue_unknown = None, set(), True
+            threshold, overdue_unknown = None, True
         if overdue and overdue_unknown:
             # Say so: an empty list would read as "nothing is out too long".
             drives, total_drives, total_pages, start = [], 0, 1, 0
-        elif sort or overdue:
-            # The API cannot sort or measure days out, so take every match and page it here.
-            everything = gateway.read("drive_list", DriveListInput(**filters))["drives"]
-            if overdue:
-                everything = [d for d in everything if d["id"] in overdue_ids]
-            if sort:
-                everything = sort_drives(everything, sort, direction)
-            total_drives = len(everything)
-            total_pages = max(1, math.ceil(total_drives / PAGE_SIZE))
-            page = min(page, total_pages)
-            start = (page - 1) * PAGE_SIZE
-            drives = everything[start : start + PAGE_SIZE]
         else:
+            # t6 filters out-too-long Drives and sorts, so every view is paged by the API.
+            listing = {**filters}
+            if overdue:
+                listing["overdue"] = True
+            if sort:
+                listing.update(sort=sort, dir=direction)
             start = (page - 1) * PAGE_SIZE
             listed = gateway.read(
-                "drive_list", DriveListInput(**filters, limit=PAGE_SIZE, offset=start)
+                "drive_list", DriveListInput(**listing, limit=PAGE_SIZE, offset=start)
             )
             drives = listed["drives"]
             if "total" not in listed:
@@ -116,7 +85,7 @@ def register_drives(app: Flask, gateway: Gateway, csrf: Callable[[], str]) -> No
                     page = total_pages
                     start = (page - 1) * PAGE_SIZE
                     drives = gateway.read(
-                        "drive_list", DriveListInput(**filters, limit=PAGE_SIZE, offset=start)
+                        "drive_list", DriveListInput(**listing, limit=PAGE_SIZE, offset=start)
                     )["drives"]
         start_index = start + 1 if drives else 0
         end_index = start + len(drives)

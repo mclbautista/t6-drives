@@ -6,10 +6,10 @@
 {% if project_history and m.to_review %}<span class="chip chip--review">To review</span>{% endif %}
 {% if m.drive %}<a href="/drive/{{ m.drive }}">{{ m.label or "Drive without a label" }}</a>{% else %}<span>{{ m.label or 'Unknown label' }}</span><span class="chip chip--review">Unmatched</span>{% endif %}</div>
 {% if project_history %}
-<p>{{ 'Recipient' if m.direction == 'OUT' else 'Receiver' }}: {{ person_name(m.person) }}</p>
-<p>Coordinator at the time: {% for person in m.coordinators %}{{ person_name(person) }}{% if not loop.last %}, {% endif %}{% else %}Unknown{% endfor %}</p>
+<p>{{ 'Recipient' if m.direction == 'OUT' else 'Receiver' }}: {{ m.person|person_name if m.person else 'Unknown' }}</p>
+<p>Coordinator at the time: {% for person in m.coordinators %}{{ person|person_name }}{% if not loop.last %}, {% endif %}{% else %}Unknown{% endfor %}</p>
 {% else %}
-<p>{{ display(m.project) }} · Person: {{ m.person or 'Unknown' }} · Place: {{ m.place or 'Unknown' }}</p>
+<p>{{ display(m.project) }} · Person: {{ m.person|person_name if m.person else 'Unknown' }} · Place: {{ m.place or 'Unknown' }}</p>
 {% endif %}
 {% include "_movement_photo.html" %}
 {% if m.description %}<p>{{ m.description }}</p>{% endif %}

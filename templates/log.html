@@ -46,7 +46,7 @@
 <td>{% if m.drive %}<a href="/drive/{{ m.drive }}">{{ m.label or "Drive without a label" }}</a>{% else %}<span>{{ m.label or 'Unknown label' }}</span> <span class="chip chip--review">Unmatched</span>{% endif %}
 {% if m.corrects %}<br><span class="muted small"><a href="#m-{{ m.corrects }}">Correction of the earlier entry</a></span>{% endif %}
 {% if m.id in corrected_by %}<br><span class="muted small"><span class="chip">Corrected</span> <a href="#m-{{ corrected_by[m.id] }}">See the correction</a></span>{% endif %}</td>
-<td>{{ m.person or '—' }}</td>
+<td>{{ m.person|person_name }}</td>
 <td>{{ display(m.project)|project_name }}</td>
 <td>{{ m.place or '—' }}</td>
 <td>{% if m.photo == 'upload' %}<a class="photo-mark" href="/movements/{{ m.id }}"><span aria-hidden="true">📷</span><span class="vh">Photo of this movement</span></a>{% elif m.capture %}<a class="photo-mark" href="/captures/{{ m.capture }}/photo"><span aria-hidden="true">📷</span><span class="vh">Photo posted with this movement</span></a>{% endif %}</td>

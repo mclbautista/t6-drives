@@ -195,6 +195,47 @@ class EveryPageIsPlainTests(PlainPageCase):
                     found.append((url, word))
         self.assertEqual(found, [])
 
+    def test_a_person_is_shown_by_name_and_never_by_id_on_every_page_that_names_one(self):
+        from t6.notion.testing import title
+
+        page = self.api.notion.add_page("contacts", {"Name": title("Invented Named Courier")})
+        person = self.api.people_write(
+            self.api.api.people, "add", {"page_id": page["id"], "kind": "staff"}, "setup"
+        )["person_id"]
+        unknown = "t6n_" + "0" * 32
+        listed = self.api.read("movement_list", MovementListInput, drive=self.moved)["movements"]
+        row = {**listed[0], "person": person, "project": None}
+        gone = {**row, "id": "t6m_" + "9" * 32, "person": unknown}
+        self.api.answers["/v1/movement/list"] = {
+            "outcome": "done",
+            "result": {"movements": [row, gone]},
+        }
+        self.api.answers["/v1/drive/overdue"] = {
+            "outcome": "done",
+            "result": {
+                "overdue": [
+                    {
+                        "drive_id": self.late,
+                        "label": "Synthetic late",
+                        "serial": "SYN-LATE",
+                        "person": person,
+                        "released_on": "2026-10-01",
+                        "days_out": 62,
+                    }
+                ],
+                "threshold_days": 30,
+                "practice": False,
+            },
+        }
+        for url in ("/", "/log", f"/movements/{row['id']}", f"/movements/{row['id']}/correct"):
+            with self.subTest(url=url):
+                text = visible(self.web.get(url).get_data(as_text=True))
+                self.assertEqual(ID_PATTERN.findall(text), [])
+                self.assertNotIn("t6n_", text)
+                self.assertIn("Invented Named Courier", text)
+        gone_text = visible(self.web.get(f"/movements/{gone['id']}").get_data(as_text=True))
+        self.assertNotIn(unknown, gone_text)
+
     def test_the_pages_that_report_a_problem_are_plain_too(self):
         pages = [
             self.submit(f"/drive/{self.drive}/retire", kind="retired", project="t6p_" + "0" * 24),

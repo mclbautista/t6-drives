@@ -254,9 +254,11 @@ class ProjectMovementHistoryTests(DriveAppCase):
         response = self.web.get(self.url)
         self.assertEqual(response.status_code, 200)
         text = visible(response.get_data(as_text=True))
-        self.assertIn("Receiver: Unknown", text)
+        # An ID with no person behind it is a dash; no person at all is "Unknown".
+        self.assertIn("Receiver: —", text)
         self.assertIn("Recipient: Unknown", text)
-        self.assertEqual(text.count("Coordinator at the time: Unknown"), 2)
+        self.assertEqual(text.count("Coordinator at the time: —"), 1)
+        self.assertEqual(text.count("Coordinator at the time: Unknown"), 1)
         self.assertIn("Undated · OUT", text)
         self.assertNotIn(missing, text)
 

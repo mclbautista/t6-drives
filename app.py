@@ -264,6 +264,34 @@ def create_app(
     ):
         app.jinja_env.filters[helper.__name__] = helper
 
+    def person_name(person: str | None) -> str:
+        """A person as people say it: a Person ID is looked up and shown as the name.
+
+        Text that is not an ID passes through unchanged; an empty or unknown person is a dash.
+        """
+        if not person:
+            return present.MISSING
+        if not person.startswith("t6n_") and not re.fullmatch(r"[0-9a-fA-F-]{32,36}", person):
+            return person
+        if "person_names" not in g:
+            g.person_names = {}
+        names: dict[str, str] = g.person_names
+        if person not in names:
+            try:
+                names[person] = (
+                    gateway.read("person_get", PersonGetInput(person_id=person))["person"]["name"]
+                    or present.MISSING
+                )
+            except ApiUnavailable:
+                names[person] = present.MISSING
+            except ApiRefused as error:
+                if error.rule not in {"person", "read"}:
+                    raise
+                names[person] = present.MISSING
+        return names[person]
+
+    app.jinja_env.filters["person_name"] = person_name
+
     @app.context_processor
     def plain_words():
         return {"words": glossary, "text_only": gateway.project_is_text_only}
@@ -682,27 +710,6 @@ def create_app(
         movements = gateway.read(
             "drive_project_movements", DriveProjectMovementsInput(project=project)
         )["movements"]
-        people: dict[str, str] = {}
-
-        def person_name(person: str | None) -> str:
-            if not person:
-                return "Unknown"
-            if not person.startswith("t6n_") and not re.fullmatch(r"[0-9a-fA-F-]{32,36}", person):
-                return person
-            if person not in people:
-                try:
-                    people[person] = (
-                        gateway.read("person_get", PersonGetInput(person_id=person))["person"][
-                            "name"
-                        ]
-                        or "Unknown"
-                    )
-                except ApiRefused as error:
-                    if error.rule not in {"person", "read"}:
-                        raise
-                    people[person] = "Unknown"
-            return people[person]
-
         return render_template(
             "project.html",
             project=found["project"],
@@ -710,7 +717,6 @@ def create_app(
             movements=movements,
             display=gateway.project_display,
             project_history=True,
-            person_name=person_name,
         )
 
     LOG_FILTERS = ("project", "drive", "person", "q", "start", "end")

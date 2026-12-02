@@ -330,7 +330,7 @@ class BrowserTest(DriveAppCase):
         page.get_by_role("button", name="Find", exact=True).click()
         expect(page.get_by_role("link", name="synthetic first", exact=True)).to_be_visible()
 
-    def test_inbox_exceptions_corrections_and_place_at_phone_and_desktop_width(self):
+    def test_today_corrections_and_place_at_phone_and_desktop_width(self):
         project = self.api.project("Synthetic exceptions project")
         drive = self.api.add_drive(
             label="Synthetic exception master " + "x" * 100, serial="SYN-EXC-" + "9" * 80
@@ -343,8 +343,8 @@ class BrowserTest(DriveAppCase):
             page = self.page
             page.set_viewport_size({"width": width, "height": 900})
             for path in (
-                "/inbox",
-                "/exceptions",
+                "/",
+                "/exceptions/report",
                 f"/movements/{movement}/correct",
                 f"/movements?drive={drive}",
                 f"/drive/{drive}",
@@ -353,28 +353,29 @@ class BrowserTest(DriveAppCase):
                 self.assertLessEqual(
                     page.evaluate("document.documentElement.scrollWidth"), width, path
                 )
-            page.goto(self.base + "/inbox")
+            page.goto(self.base + "/")
             photo = page.locator("img.capture-photo")
             expect(photo).to_be_visible()
             page.wait_for_function(
                 "document.querySelector('img.capture-photo').naturalWidth > 0", timeout=5000
             )
-            page.get_by_role("button", name="None", exact=True).click()
+            self.assertEqual(photo.evaluate("e => e.getBoundingClientRect().width"), 48)
+            page.get_by_role("button", name="Skip", exact=True).click()
             expect(page.get_by_role("status")).to_contain_text("Left waiting")
             expect(page.get_by_role("button", name="New drive", exact=True)).to_be_visible()
             expect(page.get_by_role("button", name="Not a drive", exact=True)).to_be_visible()
             self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width)
         page = self.page
         page.set_viewport_size({"width": 375, "height": 900})
-        page.goto(self.base + "/exceptions")
+        page.goto(self.base + "/")
         page.get_by_label("Project", exact=True).select_option(project)
         page.get_by_role("button", name="Set Project", exact=True).click()
-        expect(page.locator('[data-group="projects"] .empty-title')).to_have_text("Nothing to do.")
-        page.goto(self.base + "/inbox")
+        expect(page.locator('[data-item="project"]')).to_have_count(0)
+        page.get_by_text("Other…", exact=True).click()
         page.get_by_label("Drive label or serial").fill("SYN-SPARE")
         page.get_by_role("button", name="Type it", exact=True).click()
         expect(page.get_by_role("status")).to_contain_text("Approved")
-        expect(page.locator(".empty-title")).to_have_text("Nothing to approve.")
+        expect(page.locator("[data-capture]")).to_have_count(0)
         page.goto(self.base + f"/drive/{drive}")
         page.get_by_label("Place", exact=True).select_option("SHELF")
         page.get_by_role("button", name="Save place and ownership").click()

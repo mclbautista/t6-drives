@@ -157,8 +157,7 @@ class PlainPageCase(DriveAppCase):
             f"/movements/{self.movement}/correct",
             f"/movements/{self.movement}",
             "/people/new",
-            "/inbox",
-            "/exceptions",
+            "/exceptions/report",
             drive,
             f"/drive/{self.other}",
             f"/drive/{self.late}",
@@ -253,7 +252,7 @@ class DriveLabelTests(PlainPageCase):
             "/drives",
             f"/drive/{self.drive}",
             f"/movements/{self.movement}/correct",
-            "/exceptions",
+            "/",
         ):
             html = self.text(url)
             options = re.findall(r"<option[^>]*>([^<]*)</option>", html)

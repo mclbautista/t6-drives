@@ -45,8 +45,7 @@ class FourTabNavTests(DriveAppCase):
             "/log",
             "/projects",
             "/new",
-            "/inbox",
-            "/exceptions",
+            "/exceptions/report",
             "/outbox",
             "/shipments",
             f"/drive/{drive}",
@@ -81,7 +80,7 @@ class FourTabNavTests(DriveAppCase):
         for url, active in expected.items():
             current = [n for n, _, on in tabs(self.text(url)) if on]
             self.assertEqual(current, [active], url)
-        for url in ("/inbox", "/exceptions", "/outbox"):
+        for url in ("/exceptions/report", "/outbox"):
             self.assertEqual([n for n, _, on in tabs(self.text(url)) if on], [], url)
 
     def test_log_shows_the_movements_page_and_movements_still_works(self):
@@ -93,7 +92,15 @@ class FourTabNavTests(DriveAppCase):
 
     def test_every_page_title_sits_in_the_page_head(self):
         drive = self.api.add_drive(label="Synthetic head drive")
-        for url in ("/", "/drives", "/log", "/projects", "/new", "/inbox", f"/drive/{drive}"):
+        for url in (
+            "/",
+            "/drives",
+            "/log",
+            "/projects",
+            "/new",
+            "/exceptions/report",
+            f"/drive/{drive}",
+        ):
             html = self.text(url)
             self.assertRegex(html, r'<div class="page-head">\s*(<div[^>]*>\s*)?<h1', url)
 
@@ -121,30 +128,29 @@ class TodayCountTests(DriveAppCase):
             party_kind="contact",
             on=(today - timedelta(days=40)).isoformat(),
         )
-        for url in ("/", "/drives", "/log", "/projects", "/inbox", "/exceptions", "/outbox"):
+        for url in ("/", "/drives", "/log", "/projects", "/exceptions/report", "/outbox"):
             self.assertEqual(badge(self.text(url)), "4", url)  # 2 waiting + 1 row + 1 overdue
 
     def test_the_badge_counts_a_movement_without_a_project_as_a_fix_item(self):
         self.api.add_drive(label="Synthetic no project", serial="SYN-NOPROJ")
         self.api.capture("OUT\nSYN-NOPROJ\nR: Invented Courier", message=1)
-        groups = re.findall(r'data-group="(\w+)"[^>]*data-count="(\d+)"', self.text("/exceptions"))
-        self.assertEqual(dict(groups)["projects"], "1")
+        groups = re.findall(r'data-group="(\w+)"[^>]*data-count="(\d+)"', self.text("/"))
+        self.assertEqual(dict(groups)["fix"], "1")
         # The same capture also leaves its Drive out past the reminder, so the badge is the
         # to-do page's own total.
         self.assertEqual(badge(self.text("/drives")), str(sum(int(n) for _, n in groups)))
 
-    def test_the_today_page_shows_the_same_counts_with_links(self):
+    def test_the_today_page_shows_the_same_counts(self):
         self.api.waiting_capture("IN\nSynthetic waiting case", message=1)
         self.api.import_exception(
             workbook="synthetic.xlsx", sheet="Log", row=7, reason="bad row", detail="x"
         )
         html = self.text("/")
         self.assertIn("<h1>Today</h1>", html)
-        self.assertIn("1 waiting for approval", html)
-        self.assertIn("1 to fix", html)
-        self.assertIn("0 overdue", html)
-        self.assertIn('href="/inbox"', html)
-        self.assertIn('href="/exceptions"', html)
+        text = re.sub(r"<[^>]+>", "", html)
+        for words in ("1 to approve", "1 to fix", "0 overdue"):
+            self.assertIn(words, text)
+        self.assertEqual(badge(html), "2")
 
     def test_pages_that_do_not_read_the_api_still_render_without_a_badge_when_it_is_down(self):
         self.api.waiting_capture("IN\nSynthetic waiting case", message=1)
@@ -214,7 +220,7 @@ class WaitingToSendIndicatorTests(DriveAppCase):
 
 
 class PracticeStripeTests(DriveAppCase):
-    PAGES = ("/", "/drives", "/log", "/projects", "/new", "/outbox", "/exceptions")
+    PAGES = ("/", "/drives", "/log", "/projects", "/new", "/outbox", "/exceptions/report")
 
     def test_practice_shows_the_hazard_stripe_and_tag_and_no_banner(self):
         for url in self.PAGES:

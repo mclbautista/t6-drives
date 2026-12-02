@@ -2,6 +2,7 @@
 
 import base64
 import binascii
+import hashlib
 import logging
 import math
 import re
@@ -95,11 +96,6 @@ def sheet_url(workbook: str) -> str | None:
     if SHEET_ID.fullmatch(workbook):
         return f"https://docs.google.com/spreadsheets/d/{workbook}/edit"
     return None
-
-
-def todo_group(name: str, items: list[Any], one: str, many: str) -> dict[str, Any]:
-    """One group of the Exceptions to-do list: its name, how many items, and the count in words."""
-    return {"name": name, "count": len(items), "summary": one if len(items) == 1 else many}
 
 
 def create_app(
@@ -204,26 +200,49 @@ def create_app(
                 pass  # An unavailable API cannot supply the practice flag.
         return {"practice": gateway.practice.get()}
 
-    def pending() -> dict[str, int]:
-        """What waits for a person, counted once per request: approvals, things to fix, overdue."""
-        if "pending" not in g:
+    def attention() -> dict[str, Any]:
+        """Everything that needs a person, read once per request and shared by Today and the badge.
+
+        A failed read is remembered too, so an error page does not read again.
+        """
+        if "attention_error" in g:
+            raise g.attention_error
+        if "attention" not in g:
             reads = gateway.read
-            approvals = len(reads("drive_inbox", DriveInboxInput())["items"])
-            movements = reads("movement_list", MovementListInput(needs_project=True))["movements"]
-            rows = reads("drive_exceptions", DriveExceptionsInput())["exceptions"]
-            overdue = len(reads("drive_overdue", DriveOverdueInput())["overdue"])
-            g.pending = {
-                "approvals": approvals,
-                "fixes": len(movements) + len(rows),
-                "overdue": overdue,
+            try:
+                items = reads("drive_inbox", DriveInboxInput())["items"]
+                movements = reads("movement_list", MovementListInput(needs_project=True))[
+                    "movements"
+                ]
+                rows = reads("drive_exceptions", DriveExceptionsInput())["exceptions"]
+                late = reads("drive_overdue", DriveOverdueInput())
+            except (ApiUnavailable, ApiRefused) as error:
+                g.attention_error = error
+                raise
+            movements = sorted(movements, key=lambda m: m["on"] or "", reverse=True)
+            rows = [
+                {**x, "reason": glossary.plain(x["reason"]), "url": sheet_url(x["workbook"])}
+                for x in rows
+            ]
+            g.attention = {
+                "items": items,
+                "movements": movements,
+                "rows": rows,
+                "overdue": late["overdue"],
+                "threshold_days": late["threshold_days"],
+                "counts": {
+                    "approvals": len(items),
+                    "fixes": len(movements) + len(rows),
+                    "overdue": len(late["overdue"]),
+                },
             }
-        return g.pending
+        return g.attention  # type: ignore[no-any-return]
 
     @app.context_processor
     def shell_counts():
         """The Today badge (left out when the API cannot answer) and the Waiting to send indicator."""
         try:
-            today_count = sum(pending().values())
+            today_count = sum(attention()["counts"].values())
         except (ApiUnavailable, ApiRefused):
             today_count = 0
         entries = gateway.outbox.entries()
@@ -246,7 +265,48 @@ def create_app(
     def today():
         if any(request.args.get(name) is not None for name in DRIVE_FILTERS):
             return redirect("/drives?" + request.query_string.decode("latin-1"), code=302)
-        return render_template("today.html", **pending())
+        need = attention()
+        drives: dict[str, dict[str, Any]] = {}
+        approvals = []
+        for waiting in need["items"]:
+            item = {**waiting, "guesses": [dict(g) for g in waiting["guesses"]]}
+            chat = str(item["chat_id"])
+            topic = f"{item['topic_id']}/" if item["topic_id"] is not None else ""
+            item["post_url"] = (
+                f"https://t.me/c/{chat[4:]}/{topic}{item['message_id']}"
+                if chat.startswith("-100")
+                else None
+            )
+            for guess in item["guesses"]:
+                drive_id = guess["drive"]
+                if drive_id not in drives:
+                    drives[drive_id] = gateway.read("drive_get", DriveGetInput(drive=drive_id))[
+                        "drive"
+                    ]
+                guess["label"] = drives[drive_id]["label"] or "Drive without a label"
+                guess["serial"] = drives[drive_id]["serial"]
+            approvals.append(item)
+        # Movements that share a sheet Project name are fixed together; the rest share one group.
+        groups: dict[str, list[dict[str, Any]]] = {}
+        for movement in need["movements"]:
+            groups.setdefault((movement["project"] or {}).get("text") or "", []).append(movement)
+        report = gateway.read("drive_reload_report", DriveReloadReportInput())["report"]
+        counts = need["counts"]
+        return render_template(
+            "today.html",
+            **counts,
+            all_clear=not any(counts.values()),
+            approvals_list=approvals,
+            movement_groups=[{"name": name, "movements": rows} for name, rows in groups.items()],
+            rows=need["rows"],
+            overdue_list=need["overdue"],
+            threshold_days=need["threshold_days"],
+            report=report,
+            flash=session.pop("flash", None),
+            projects=gateway.projects(),
+            csrf=csrf(),
+            new_key=new_key,
+        )
 
     @app.get("/drives")
     def drives_list():
@@ -859,8 +919,35 @@ def create_app(
         outcome = gateway.submit("movement_correct", values, posted_key(request.form))
         return finish(
             outcome,
-            lambda done: "/exceptions",
-            lambda error: notice(error, "/exceptions", "Exceptions"),
+            lambda done: "/#fix",
+            lambda error: notice(error, "/#fix", "Today"),
+            missing_is_404=False,
+        )
+
+    @app.post("/movements/project")
+    def set_movements_project():
+        """One Project for several movements: one correction per movement, each with its own key."""
+        movements = request.form.getlist("movement")
+        if not movements or any(not ID.fullmatch(m) for m in movements):
+            abort(404)
+        key = posted_key(request.form)
+        project = request.form.get("project", "").strip()
+        outcomes = [
+            gateway.submit(
+                "movement_correct",
+                {"movement": movement, "project": project},
+                hashlib.sha256(f"{key}:{movement}".encode()).hexdigest()[:32],
+            )
+            for movement in movements
+        ]
+        # A refusal is shown before a queued write; all done goes back to the list.
+        unsettled = sorted(
+            (o for o in outcomes if not isinstance(o, Done)), key=lambda o: isinstance(o, Queued)
+        )
+        return finish(
+            unsettled[0] if unsettled else outcomes[0],
+            lambda done: "/#fix",
+            lambda error: notice(error, "/#fix", "Today"),
             missing_is_404=False,
         )
 
@@ -892,31 +979,7 @@ def create_app(
 
     @app.get("/inbox")
     def inbox():
-        items = gateway.read("drive_inbox", DriveInboxInput())["items"]
-        drives: dict[str, dict[str, Any]] = {}
-        for item in items:
-            chat = str(item["chat_id"])
-            topic = f"{item['topic_id']}/" if item["topic_id"] is not None else ""
-            item["post_url"] = (
-                f"https://t.me/c/{chat[4:]}/{topic}{item['message_id']}"
-                if chat.startswith("-100")
-                else None
-            )
-            for guess in item["guesses"]:
-                drive_id = guess["drive"]
-                if drive_id not in drives:
-                    drives[drive_id] = gateway.read("drive_get", DriveGetInput(drive=drive_id))[
-                        "drive"
-                    ]
-                guess["label"] = drives[drive_id]["label"] or "Drive without a label"
-                guess["serial"] = drives[drive_id]["serial"]
-        return render_template(
-            "inbox.html",
-            items=items,
-            flash=session.pop("flash", None),
-            csrf=csrf(),
-            new_key=new_key,
-        )
+        return redirect("/#approve", code=302)
 
     @app.post("/inbox/<capture_id>/<int:item>/approve")
     def approve_item(capture_id, item):
@@ -938,51 +1001,18 @@ def create_app(
                 "open": "Left waiting. You can choose later.",
                 "closed": "This item is closed.",
             }[result.result["state"]]
-            return "/inbox"
+            return "/#approve"
 
         return finish(
             outcome,
             done,
-            lambda error: notice(error, "/inbox", "Inbox"),
+            lambda error: notice(error, "/#approve", "Today"),
             missing_is_404=False,
         )
 
     @app.get("/exceptions")
     def exceptions():
-        reads = gateway.read
-        needs_project = reads("movement_list", MovementListInput(needs_project=True))["movements"]
-        rows = reads("drive_exceptions", DriveExceptionsInput())["exceptions"]
-        report = reads("drive_reload_report", DriveReloadReportInput())["report"]
-        overdue = reads("drive_overdue", DriveOverdueInput())["overdue"]
-        needs_project = sorted(needs_project, key=lambda m: m["on"] or "", reverse=True)
-        rows = [
-            {**x, "reason": glossary.plain(x["reason"]), "url": sheet_url(x["workbook"])}
-            for x in rows
-        ]
-        groups = [
-            todo_group(
-                "projects",
-                needs_project,
-                "movement without a Project",
-                "movements without a Project",
-            ),
-            todo_group("rows", rows, "row to fix in the sheet", "rows to fix in the sheet"),
-            todo_group("overdue", overdue, "overdue T6 drive", "overdue T6 drives"),
-        ]
-        return render_template(
-            "exceptions.html",
-            groups=groups,
-            todo_total=sum(g["count"] for g in groups),
-            needs_project=needs_project,
-            rows=rows,
-            report=report,
-            overdue=overdue,
-            flash=session.pop("flash", None),
-            projects=gateway.projects(),
-            display=gateway.project_display,
-            csrf=csrf(),
-            new_key=new_key,
-        )
+        return redirect("/#fix", code=302)
 
     @app.get("/outbox")
     def show_outbox():

@@ -99,7 +99,7 @@ class InventoryTests(DriveAppCase):
         for link in ("/", "/new", "/projects", "/log"):
             self.assertIn(f'href="{link}"', html)
         today = self.text("/")
-        for link in ("/inbox", "/exceptions"):
+        for link in ("/shipments/new", "/exceptions/reload"):
             self.assertIn(f'href="{link}"', today)
 
     def test_names_from_the_api_are_escaped(self):

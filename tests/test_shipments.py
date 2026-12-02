@@ -172,7 +172,7 @@ class ShipmentTests(DriveAppCase):
 
 class ExceptionsTests(DriveAppCase):
     def test_the_import_exceptions_the_api_holds_are_listed_read_only_and_escaped(self):
-        self.assertIn("Nothing to do.", self.text("/exceptions"))
+        self.assertIn("All clear", self.text("/"))
         self.api.import_exception(
             workbook="synthetic.xlsx",
             sheet="Log",
@@ -180,7 +180,7 @@ class ExceptionsTests(DriveAppCase):
             reason="movement with no serial",
             detail="<b>raw</b> text",
         )
-        html = self.text("/exceptions")
+        html = self.text("/")
         for shown in (
             "Tab “Log”, row 7",
             "movement with no serial",

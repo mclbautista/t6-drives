@@ -1,4 +1,4 @@
-"""Inbox pages against the synthetic HTTP API, using core's real capture and approval verbs."""
+"""Posts to approve, on Today, against the synthetic HTTP API, using core's real capture and approval verbs."""
 
 import re
 
@@ -13,8 +13,8 @@ class InboxTests(DriveAppCase):
         answer = self.api.read("drive_inbox", DriveInboxInput)
         answer["items"][0].update(photo_reference=None, topic_id=23, message_id=42)
         self.api.answers["/v1/drive/inbox"] = Done(result=answer).model_dump(mode="json")
-        html = self.text("/inbox")
-        self.assertIn("No photo is kept.", html)
+        html = self.text("/")
+        self.assertNotIn("No photo", html)
         self.assertNotIn('<img class="capture-photo"', html)
         self.assertIn('href="https://t.me/c/1/23/42"', html)
         self.assertNotIn("23", visible(html))
@@ -23,7 +23,7 @@ class InboxTests(DriveAppCase):
     def test_invalid_choices_and_conflicting_settlements_show_a_refusal_without_another_drive(self):
         capture = self.api.waiting_capture("IN\nSynthetic guarded case")
         url = f"/inbox/{capture}/0/approve"
-        hidden = self.fields("/inbox")
+        hidden = self.fields("/")
         self.assertEqual(self.web.post(url, data={"choice": "new"}).status_code, 403)
         invalid = self.submit(url, hidden=hidden, choice="unknown")
         self.assertEqual(invalid.status_code, 400)
@@ -38,9 +38,9 @@ class InboxTests(DriveAppCase):
 
     def test_approval_while_api_is_down_waits_to_send_in_plain_words_and_lands_once(self):
         capture = self.api.waiting_capture("IN\nSynthetic delayed case")
-        hidden = self.fields("/inbox")
+        hidden = self.fields("/")
         self.api.mode = "down"
-        self.assertEqual(self.web.get("/inbox").status_code, 503)
+        self.assertEqual(self.web.get("/").status_code, 503)
         response = self.submit(f"/inbox/{capture}/0/approve", hidden=hidden, choice="new")
         self.assertEqual(response.status_code, 202)
         text = visible(self.text("/outbox"))
@@ -48,7 +48,7 @@ class InboxTests(DriveAppCase):
         self.assertNotIn(capture, text)
         self.assertNotIn("drive_approve", text)
         self.api.mode = "up"
-        self.assertIn("Nothing to approve.", self.text("/inbox"))
+        self.assertNotIn(f'data-capture="{capture}"', self.text("/"))
         self.assertEqual(self.only_drive()["label"], "Synthetic delayed case")
         self.assertIn("Nothing is waiting", self.text("/outbox"))
         self.assertEqual(len(self.api.drives()), 1)
@@ -72,7 +72,7 @@ class InboxTests(DriveAppCase):
             ],
         )
         self.api.answers["/v1/drive/inbox"] = Done(result=answer).model_dump(mode="json")
-        text = visible(self.text("/inbox"))
+        text = visible(self.text("/"))
         self.assertNotRegex(text, ID_PATTERN)
         self.assertNotIn("Assignment", text)
         self.assertNotIn("Accepted serial", text)
@@ -82,9 +82,9 @@ class InboxTests(DriveAppCase):
         self.assertEqual(self.web.get("/captures/capture_" + "0" * 32 + "/photo").status_code, 404)
         self.assertEqual(self.web.get("/captures/..%2Fx/photo").status_code, 404)
 
-    def test_an_empty_inbox_has_no_approval_forms(self):
-        html = self.text("/inbox")
-        self.assertIn("Nothing to approve.", html)
+    def test_with_nothing_to_approve_there_are_no_approval_forms(self):
+        html = self.text("/")
+        self.assertIn("All clear", html)
         self.assertNotIn("<form", html)
 
     def test_guesses_show_drive_names_confidence_reasons_and_exact_marks_and_can_be_picked(self):
@@ -97,32 +97,34 @@ class InboxTests(DriveAppCase):
             {"drive": second, "confidence": 0.6, "reason": "Similar case", "exact": False},
         ]
         self.api.answers["/v1/drive/inbox"] = Done(result=answer).model_dump(mode="json")
-        html = self.text("/inbox")
+        html = self.text("/")
         text = visible(html)
-        for words in ("✓", "Exact", "95%", "60%", "Same label", "Similar case"):
+        for words in ("✓", "95%", "60%"):
             self.assertIn(words, text)
+        for words in ("Same label", "Similar case"):
+            self.assertIn(f'title="{words}"', html)
         self.assertIn("Synthetic blue master", text)
         self.assertIn("Synthetic blue backup", text)
         self.assertNotRegex(text, ID_PATTERN)
         self.assertIn(f'name="drive" value="{second}"', html)
         response = self.submit(
-            f"/inbox/{capture}/0/approve", form="/inbox", choice="drive", drive=second
+            f"/inbox/{capture}/0/approve", form="/", choice="drive", drive=second
         )
         self.assertEqual(response.status_code, 303)
         del self.api.answers["/v1/drive/inbox"]
-        self.assertIn("Approved", self.text("/inbox"))
-        self.assertNotIn(f'data-capture="{capture}"', self.text("/inbox"))
+        self.assertIn("Approved", self.text("/"))
+        self.assertNotIn(f'data-capture="{capture}"', self.text("/"))
         log = self.api.read("movement_list", MovementListInput)["movements"]
         self.assertEqual([(m["drive"], m["direction"]) for m in log], [(second, "IN")])
 
-    def test_none_keeps_the_item_waiting_quietly_and_can_be_repeated(self):
+    def test_skip_keeps_the_item_waiting_quietly_and_can_be_repeated(self):
         capture = self.api.waiting_capture("IN\nSynthetic uncertain case")
-        self.assertIn('value="none">None</button>', self.text("/inbox"))
+        self.assertIn('value="none">Skip</button>', self.text("/"))
         url = f"/inbox/{capture}/0/approve"
-        hidden = self.fields("/inbox")
+        hidden = self.fields("/")
         for _ in range(2):
             self.assertEqual(self.submit(url, hidden=hidden, choice="none").status_code, 303)
-            html = self.text("/inbox")
+            html = self.text("/")
             self.assertIn("Left waiting. You can choose later.", html)
             self.assertIn(f'data-capture="{capture}"', html)
             self.assertNotRegex(html, r'<[^>]+role="alert"')
@@ -130,14 +132,14 @@ class InboxTests(DriveAppCase):
 
     def test_not_a_drive_closes_only_the_chosen_item_and_shows_the_result(self):
         capture = self.api.waiting_capture("IN\nSynthetic case\nSynthetic cable")
-        html = self.text("/inbox")
+        html = self.text("/")
         self.assertIn('value="not_a_drive">Not a drive</button>', html)
-        response = self.submit(f"/inbox/{capture}/1/approve", form="/inbox", choice="not_a_drive")
+        response = self.submit(f"/inbox/{capture}/1/approve", form="/", choice="not_a_drive")
         self.assertEqual(response.status_code, 303)
-        html = self.text("/inbox")
+        html = self.text("/")
         self.assertIn("Marked as not a drive.", html)
         self.assertIn("Synthetic case", html)
-        self.assertNotIn("<h2>Synthetic cable</h2>", html)
+        self.assertNotIn("Synthetic cable", html)
         self.assertEqual(self.api.drives(), [])
 
     def test_type_it_accepts_a_label_or_serial_and_shows_a_missing_drive_refusal(self):
@@ -145,14 +147,14 @@ class InboxTests(DriveAppCase):
         for number, typed in enumerate(("Synthetic typed case", "SYN-TYPED"), 1):
             capture = self.api.waiting_capture("IN\nUncertain case", message=number)
             url = f"/inbox/{capture}/0/approve"
-            refused = self.submit(url, form="/inbox", choice="drive", typed="No such drive")
+            refused = self.submit(url, form="/", choice="drive", typed="No such drive")
             self.assertEqual(refused.status_code, 400)
             self.assertIn("Drive not found", refused.get_data(as_text=True))
-            self.assertIn(f'data-capture="{capture}"', self.text("/inbox"))
-            response = self.submit(url, form="/inbox", choice="drive", typed=typed)
+            self.assertIn(f'data-capture="{capture}"', self.text("/"))
+            response = self.submit(url, form="/", choice="drive", typed=typed)
             self.assertEqual(response.status_code, 303)
-            self.assertIn("Approved", self.text("/inbox"))
-            self.assertNotIn(f'data-capture="{capture}"', self.text("/inbox"))
+            self.assertIn("Approved", self.text("/"))
+            self.assertNotIn(f'data-capture="{capture}"', self.text("/"))
         log = self.api.read("movement_list", MovementListInput, drive=drive)["movements"]
         self.assertEqual(len(log), 2)
         self.assertEqual([m["direction"] for m in log], ["IN", "IN"])
@@ -160,25 +162,24 @@ class InboxTests(DriveAppCase):
     def test_new_drive_approves_the_item_shows_the_result_and_does_not_duplicate_on_repeat(self):
         capture = self.api.waiting_capture("IN\nSynthetic new case")
         url = f"/inbox/{capture}/0/approve"
-        hidden = self.fields("/inbox")
+        hidden = self.fields("/")
         response = self.submit(url, hidden=hidden, choice="new")
         self.assertEqual(response.status_code, 303)
-        self.assertEqual(response.headers["Location"], "/inbox")
-        self.assertIn("Approved", self.text("/inbox"))
-        self.assertIn("Nothing to approve.", self.text("/inbox"))
+        self.assertEqual(response.headers["Location"], "/#approve")
+        self.assertIn("Approved", self.text("/"))
+        self.assertNotIn(f'data-capture="{capture}"', self.text("/"))
         self.assertEqual(self.only_drive()["label"], "Synthetic new case")
         self.assertEqual(self.submit(url, hidden=hidden, choice="new").status_code, 303)
         self.assertEqual(len(self.api.drives()), 1)
         self.assertIn("/v1/drive/approve", self.api.requests)
 
-    def test_item_shows_photo_caption_post_link_and_escaped_text(self):
+    def test_item_shows_photo_post_link_and_escaped_text(self):
         caption = "OUT\nSynthetic <b>case</b>\nR: Invented Courier"
         capture = self.api.waiting_capture(caption)
-        html = self.text("/inbox")
+        html = self.text("/")
         self.assertIn(f'<img class="capture-photo" src="/captures/{capture}/photo"', html)
-        self.assertIn("2026-11-02", html)
+        self.assertIn("Monday 2 November 2026", html)
         self.assertIn("Synthetic &lt;b&gt;case&lt;/b&gt;", html)
-        self.assertIn("OUT\nSynthetic &lt;b&gt;case&lt;/b&gt;\nR: Invented Courier", html)
         self.assertNotIn("<b>case</b>", html)
         self.assertIn('href="https://t.me/c/1/1"', html)
         photo = self.web.get(f"/captures/{capture}/photo")
@@ -200,7 +201,7 @@ class InboxTests(DriveAppCase):
             DriveApproveInput(capture=settled, item=0, choice="not_a_drive")
         )
         self.assertIsInstance(done, Done)
-        response = self.web.get("/inbox")
+        response = self.web.get("/")
         self.assertEqual(response.status_code, 200)
         html = response.get_data(as_text=True)
         self.assertEqual(re.findall(r'data-capture="([^"]+)"', html), [newer, newer, older])

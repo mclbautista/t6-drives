@@ -93,7 +93,7 @@ class SearchTests(DriveAppCase):
             f"/drive/{drive}/retire",
             "/shipments",
             "/shipments/new",
-            "/exceptions",
+            "/exceptions/report",
             "/outbox",
         ]
         for url in pages:
@@ -105,7 +105,7 @@ class SearchTests(DriveAppCase):
         for url in (
             "/drives",
             "/new",
-            "/exceptions",
+            "/exceptions/report",
             "/outbox",
             "/shipments",
             "/shipments/new",

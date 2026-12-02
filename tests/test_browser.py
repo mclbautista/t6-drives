@@ -93,6 +93,25 @@ class BrowserTest(DriveAppCase):
             expect(self.page.get_by_text("Synthetic master", exact=True)).to_have_count(0)
             self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), width)
 
+    def test_the_self_hosted_font_and_icon_load_without_overflow_at_phone_and_desktop_width(self):
+        requested: list[str] = []
+        self.page.on("request", lambda request: requested.append(request.url))
+        for width in (375, 1280):
+            self.page.set_viewport_size({"width": width, "height": 900})
+            self.page.goto(self.base + "/")
+            self.page.evaluate("document.fonts.load('700 24px \"Maven Pro\"')")
+            self.assertTrue(
+                self.page.evaluate("document.fonts.check('700 24px \"Maven Pro\"')"),
+                "Maven Pro Bold did not load",
+            )
+            self.assertEqual(
+                self.page.evaluate("document.querySelector('link[rel=icon]').href"),
+                self.base + "/static/img/t6-mark.png",
+            )
+            self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), width)
+        self.assertIn(self.base + "/static/fonts/MavenPro-Bold.woff2", requested)
+        self.assertEqual([u for u in requested if not u.startswith(self.base)], [])
+
     def test_a_movement_photo_is_added_and_drawn_at_phone_and_desktop_width(self):
         from unittest.mock import patch
 

@@ -14,6 +14,7 @@ RUN pip install --no-cache-dir --no-index /wheels/*.whl && rm -rf /wheels \
 WORKDIR /app
 COPY app.py gateway.py forms.py outbox.py custody.py catalog.py shipments.py reload.py runtime.py glossary.py present.py movement_photos.py ./
 COPY templates ./templates
+COPY static ./static
 USER 10001:10001
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=3 CMD ["python", "-c", "import urllib.request; r=urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2); assert r.status == 204 and r.read() == b''"]

@@ -3,10 +3,12 @@
 import hashlib
 import re
 import secrets
+import time
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from flask import abort, redirect, render_template
+from flask import abort, current_app, redirect, render_template, session
+from itsdangerous import BadSignature, URLSafeSerializer
 from t6.verbs import Done, Outcome, Refused
 
 from gateway import Queued, describe
@@ -100,3 +102,58 @@ def scan_state(
 def sub_key(key: str, name: str) -> str:
     """A distinct, repeatable idempotency key for each write made from one form: the same form is the same writes."""
     return hashlib.sha256(f"{key}:{name}".encode()).hexdigest()[:32]
+
+
+# --- The status line: what just changed, in plain words, and a single-use Undo where a correcting verb exists ---
+
+UNDO_SECONDS = 600  # an Undo works for ten minutes
+UNDO_LIVE = 8  # tokens kept per session: the cookie stays small
+
+
+def clock() -> float:
+    return time.time()
+
+
+def _signer() -> URLSafeSerializer:
+    return URLSafeSerializer(current_app.secret_key or b"", salt="drives-undo")
+
+
+def set_status(text: str, undo: Sequence[tuple[str, str | None]] = ()) -> None:
+    """Remember what just changed, to say once on the next page.
+
+    `undo` lists (movement, Project it had before) to put back: the Undo button then posts a signed token that works
+    once, within ten minutes, from this session only. No pairs means the change has no Undo.
+    """
+    status: dict[str, Any] = {"text": text}
+    if undo:
+        nonce = secrets.token_hex(8)
+        status["token"] = _signer().dumps(
+            {"n": nonce, "t": clock(), "u": [list(pair) for pair in undo]}
+        )
+        session["undo_live"] = [*session.get("undo_live", []), nonce][-UNDO_LIVE:]
+    session["status"] = status
+
+
+def take_status() -> dict[str, Any] | None:
+    """The status to show now; it is shown once."""
+    found = session.pop("status", None)
+    return found if isinstance(found, dict) else None
+
+
+def redeem_undo(token: str) -> tuple[str, list[tuple[str, str | None]]] | str:
+    """The nonce and the (movement, Project to put back) pairs of a good token, which can then never be used again; or why not."""
+    try:
+        payload = _signer().loads(token)
+        nonce, issued, pairs = payload["n"], float(payload["t"]), payload["u"]
+        undo = [
+            (str(movement), None if before is None else str(before)) for movement, before in pairs
+        ]
+    except (BadSignature, KeyError, TypeError, ValueError):
+        return "This Undo is not valid. Nothing was changed."
+    if clock() - issued > UNDO_SECONDS:
+        return "This Undo has expired: it works for ten minutes. Nothing was changed."
+    live = session.get("undo_live", [])
+    if nonce not in live:
+        return "This Undo was already used, or is not for this browser. Nothing was changed."
+    session["undo_live"] = [n for n in live if n != nonce]
+    return nonce, undo

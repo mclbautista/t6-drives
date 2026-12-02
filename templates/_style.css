@@ -548,3 +548,9 @@ details.pick .checklist { margin-top: var(--s2); }
   .pill { border-color: #000; color: #000; background: #fff; }
 }
 /* End Drives list */
+/* Status line */
+.status-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); border: 1px solid var(--border-strong); border-radius: var(--radius); padding: var(--s3) var(--s4); margin: 0 0 var(--s4); background: var(--surface-2); color: var(--text); font-weight: 500; }
+.status-line p { margin: 0; }
+.status-line form { margin: 0; }
+.q-row:target, .q-row:focus { outline: 2px solid var(--brand-text); outline-offset: 2px; }
+/* End Status line */

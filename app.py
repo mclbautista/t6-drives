@@ -40,7 +40,7 @@ import glossary
 import present
 from catalog import allow_manifest, register_catalog
 from custody import register_custody
-from forms import finish, new_key, notice, posted_key
+from forms import finish, new_key, notice, posted_key, redeem_undo, set_status, sub_key, take_status
 from gateway import ApiRefused, ApiUnavailable, Gateway, Queued, describe
 from movement_photos import PhotoRefused, allow_photo, chosen_photo, register_photos, send_photo
 from outbox import Outbox
@@ -330,6 +330,47 @@ def create_app(
             "waiting_state": "failed" if failed else "queued" if entries else None,
         }
 
+    @app.context_processor
+    def status_line():
+        """What just changed, said once on the next page (see `set_status`)."""
+        return {"status_line": take_status(), "csrf_token": csrf}
+
+    def group_movements(movements: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+        """Only movements that share the same non-empty sheet Project name are fixed together;
+        the rest are listed one by one, with no batch."""
+        groups: dict[str, list[dict[str, Any]]] = {}
+        for movement in movements:
+            name = ((movement["project"] or {}).get("text") or "").strip()
+            groups.setdefault(name, []).append(movement)
+        return groups
+
+    def next_target(prefix: str, order: list[str], current: str, fallback: str) -> str:
+        """Where to go after acting on `current`: the item after it, else the one before it, else the list itself.
+
+        `order` is the items as the page lists them, read before the action, so the answer does not depend on
+        whether the action settled the item. The fragment names an element (`prefix` and the ID) that takes focus.
+        """
+        if current not in order:
+            return fallback
+        place = order.index(current)
+        around = [*order[place + 1 :], *reversed(order[:place])]
+        return "/#" + prefix + around[0] if around else fallback
+
+    def project_before(movement: Mapping[str, Any]) -> str | None:
+        """The Project a movement has now, as `movement correct` takes it back: an ID, or the text of a text-only one.
+
+        None when it has none: putting that back clears the Project (the gateway sends the null the client drops).
+        """
+        project = movement["project"] or {}
+        return project.get("page_id") or (project.get("text") or "").strip() or None
+
+    def listed_before() -> dict[str, Any] | None:
+        """Today's lists as they were before an action; None when the API cannot say."""
+        try:
+            return attention()
+        except (ApiUnavailable, ApiRefused):
+            return None
+
     @app.get("/health")
     def health():
         # Process/startup readiness only: it never calls the API.
@@ -363,12 +404,7 @@ def create_app(
                 guess["label"] = drives[drive_id]["label"] or "Drive without a label"
                 guess["serial"] = drives[drive_id]["serial"]
             approvals.append(item)
-        # Only movements that share the same non-empty sheet Project name are fixed together;
-        # the rest are listed one by one, with no batch.
-        groups: dict[str, list[dict[str, Any]]] = {}
-        for movement in need["movements"]:
-            name = ((movement["project"] or {}).get("text") or "").strip()
-            groups.setdefault(name, []).append(movement)
+        groups = group_movements(need["movements"])
         report = gateway.read("drive_reload_report", DriveReloadReportInput())["report"]
         counts = need["counts"]
         return render_template(
@@ -381,7 +417,6 @@ def create_app(
             overdue_list=need["overdue"],
             threshold_days=need["threshold_days"],
             report=report,
-            flash=session.pop("flash", None),
             projects=gateway.projects(),
             csrf=csrf(),
             new_key=new_key,
@@ -797,7 +832,11 @@ def create_app(
                 )
             return form_page(drive_id, request.form, error, was_in(request.form))
 
-        return finish(outcome, lambda done: "/drive/" + drive_id, again)
+        def saved(done: Done) -> str:
+            set_status("Saved. The Drive's details are updated.")
+            return "/drive/" + drive_id
+
+        return finish(outcome, saved, again)
 
     def drive_page(
         drive_id: str,
@@ -859,7 +898,16 @@ def create_app(
                 )
             return notice(error, back)
 
-        return finish(outcome, lambda done: back, again)
+        def placed(done: Done) -> str:
+            changed = [
+                words
+                for key, words in (("office_location", "Place"), ("ownership_known", "Ownership"))
+                if key in values
+            ]
+            set_status(" and ".join(changed).capitalize() + " saved.")
+            return back
+
+        return finish(outcome, placed, again)
 
     @app.post("/drive/<drive_id>/assignments")
     def add_assignment(drive_id):
@@ -886,11 +934,13 @@ def create_app(
         if request.form.get("end", "").strip():
             values["end"] = request.form["end"].strip()
         outcome = gateway.submit("drive_unassign", values, posted_key(request.form))
-        return finish(
-            outcome,
-            lambda done: "/drive/" + drive_id,
-            lambda error: notice(error, "/drive/" + drive_id),
-        )
+
+        def ended(done: Done) -> str:
+            # t6 has no verb that reopens an ended Project use, so this has no Undo.
+            set_status("Ended. The Project use stays in the history.")
+            return "/drive/" + drive_id
+
+        return finish(outcome, ended, lambda error: notice(error, "/drive/" + drive_id))
 
     @app.get("/drive/<drive_id>/recycle")
     def recycle_form(drive_id):
@@ -1130,15 +1180,13 @@ def create_app(
         def again(error: str) -> str:
             return correction_page(original, form, error)
 
-        return finish(
-            outcome,
-            lambda done: (
-                "/log?"
-                + urlencode({"tab": "movements", "drive": done.result["movement"]["drive"] or ""})
-            ),
-            again,
-            missing_is_404=False,
-        )
+        def corrected_at(done: Done) -> str:
+            set_status("Correction saved. The original entry stays in the log.")
+            return "/log?" + urlencode(
+                {"tab": "movements", "drive": done.result["movement"]["drive"] or ""}
+            )
+
+        return finish(outcome, corrected_at, again, missing_is_404=False)
 
     register_photos(app, gateway, csrf, original_of, gateway.project_display)
 
@@ -1148,10 +1196,20 @@ def create_app(
         if not ID.fullmatch(movement_id):
             abort(404)
         values = {"movement": movement_id, "project": request.form.get("project", "").strip()}
+        before = listed_before()
+        movements = before["movements"] if before else []
+        order = [m["id"] for g in group_movements(movements).values() for m in g]
+        had = {m["id"]: project_before(m) for m in movements}
         outcome = gateway.submit("movement_correct", values, posted_key(request.form))
+
+        def done_at(done: Done) -> str:
+            undo = [(done.result["movement"]["id"], had[movement_id])] if movement_id in had else []
+            set_status("Project set on 1 movement.", undo)
+            return next_target("item-fix-", order, movement_id, "/#fix")
+
         return finish(
             outcome,
-            lambda done: "/#fix",
+            done_at,
             lambda error: notice(error, "/#fix", "Today"),
             missing_is_404=False,
         )
@@ -1164,6 +1222,8 @@ def create_app(
             abort(404)
         key = posted_key(request.form)
         project = request.form.get("project", "").strip()
+        before = listed_before()
+        had = {m["id"]: project_before(m) for m in before["movements"]} if before else {}
         outcomes = [
             gateway.submit(
                 "movement_correct",
@@ -1190,7 +1250,16 @@ def create_app(
             return notice(summary + " Not done: " + " ".join(refused), "/#fix", "Today"), 400
         if queued:
             return render_template("queued.html"), 202
-        session["flash"] = f"Project set on {done} movement{'' if done == 1 else 's'}."
+        undo = [
+            (o.result["movement"]["id"], had[m])
+            for m, o in zip(movements, outcomes, strict=True)
+            if isinstance(o, Done) and m in had
+        ]
+        # A token holds every row, and the session cookie is small: a big batch gets no Undo.
+        set_status(
+            f"Project set on {done} movement{'' if done == 1 else 's'}.",
+            undo if len(undo) == done and done <= 10 else (),
+        )
         return redirect("/#fix", code=303)
 
     @app.get("/captures/<capture_id>/photo")
@@ -1234,16 +1303,22 @@ def create_app(
             "drive": request.form.get("drive", "").strip() or None,
             "typed": request.form.get("typed", "").strip() or None,
         }
+        before = listed_before()
+        order = [f"{i['capture']}-{i['item']}" for i in before["items"]] if before else []
         outcome = gateway.submit("drive_approve", values, posted_key(request.form))
 
         def done(result: Done) -> str:
-            session["flash"] = {
-                "approved": "Approved. The item is no longer waiting.",
-                "not_a_drive": "Marked as not a drive.",
-                "open": "Left waiting. You can choose later.",
-                "closed": "This item is closed.",
-            }[result.result["state"]]
-            return "/#approve"
+            # The one verb that takes an approval back, `drive capture undo`, is for the gateway only,
+            # and `movement correct` cannot remove the movement an approval made: approving has no Undo.
+            set_status(
+                {
+                    "approved": "Approved. The item is no longer waiting.",
+                    "not_a_drive": "Marked as not a drive.",
+                    "open": "Left waiting. You can choose later.",
+                    "closed": "This item is closed.",
+                }[result.result["state"]]
+            )
+            return next_target("item-approve-", order, f"{capture_id}-{item}", "/#approve")
 
         return finish(
             outcome,
@@ -1251,6 +1326,29 @@ def create_app(
             lambda error: notice(error, "/#approve", "Today"),
             missing_is_404=False,
         )
+
+    @app.post("/undo")
+    def undo():
+        """Put back what a status line's Undo button names, once: the correcting `movement correct`, nothing else."""
+        redeemed = redeem_undo(request.form.get("token", ""))
+        if isinstance(redeemed, str):
+            return notice(redeemed, "/", "Today"), 400
+        nonce, pairs = redeemed
+        outcomes = [
+            gateway.submit(
+                "movement_correct",
+                {"movement": movement, "project": before},
+                sub_key(nonce, movement),
+            )
+            for movement, before in pairs
+        ]
+        refused = [describe(o) for o in outcomes if not isinstance(o, (Done, Queued))]
+        if refused:
+            return notice("Not undone: " + " ".join(refused), "/", "Today"), 409
+        if any(isinstance(o, Queued) for o in outcomes):
+            return render_template("queued.html"), 202
+        set_status("Undone. The Project is back as it was.")
+        return redirect("/#fix", code=303)
 
     @app.get("/exceptions")
     def exceptions():

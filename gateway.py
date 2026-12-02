@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
-from t6.client import APIError, Client, Unavailable
+from t6.client import APIError, Client, Unavailable, _outcome
 from t6.verbs import (
     Ambiguous,
     ContactCreateInput,
@@ -118,6 +118,32 @@ def describe(outcome: Outcome) -> str:
     return "The t6 API gave an answer this app cannot use."
 
 
+def call_clearing_project(
+    client: Client, values: Mapping[str, Any], key: str, confirm: str | None = None
+) -> Outcome | Unavailable:
+    """`movement correct` that clears the Project (project: null), which the verb takes to mean "no Project".
+
+    `Client.call` drops every null from what it sends, so a clearing correction goes through `Client._request`, which
+    sends a dict as it is. The answer is read exactly as `call` reads one.
+    """
+    payload = MovementCorrectInput(**values, idempotency_key=key, confirm=confirm).model_dump(
+        mode="json", exclude_none=True
+    )
+    payload["project"] = None
+    try:
+        answer = client._request("/v1/movement/correct", payload)
+        return answer if isinstance(answer, Unavailable) else _outcome.validate_python(answer)
+    except APIError as error:
+        status = error.status or 0
+        log.warning("t6 API answered HTTP %s", status)
+        if status >= 500:
+            return Unavailable(f"HTTP {status}")
+        return Refused(rule="api", reason="The t6 API did not accept the request.")
+    except ValueError:
+        log.warning("t6 API answered something that is not an outcome")
+        return Unavailable("unreadable answer")
+
+
 class Gateway:
     def __init__(self, client: Client, outbox: Outbox, retry_interval: float) -> None:
         self.client, self.outbox, self.retry_interval = client, outbox, retry_interval
@@ -191,6 +217,11 @@ class Gateway:
         """The verb's preview, then its confirm, both under `key`: sending it again is the same write."""
         model = WRITES[method]
         client = self._slow if method in NOT_QUEUED else self.client
+        if method == "movement_correct" and "project" in values and values["project"] is None:
+            outcome = call_clearing_project(client, values, key)
+            if isinstance(outcome, Preview):
+                outcome = call_clearing_project(client, values, key, outcome.token)
+            return outcome
         outcome = call(client, method, model(**values, idempotency_key=key))
         if isinstance(outcome, Preview):
             outcome = call(

@@ -314,7 +314,7 @@ class BrowserTest(DriveAppCase):
         expect(page.locator("[data-chips] li")).to_have_count(1)
         page.get_by_label("Recipient").fill("Invented Person")
         page.get_by_label("Project", exact=False).first.select_option(project)
-        page.get_by_role("button", name="Release selected Drives", exact=True).click()
+        page.locator("[data-release]").click()
         expect(page.get_by_role("columnheader", name="Serial", exact=True)).to_be_visible()
         expect(page.get_by_role("cell", name="SYN-FIRST", exact=True)).to_be_visible()
         expect(page.locator("tr[data-drive-id]")).to_have_count(1)
@@ -374,9 +374,34 @@ class BrowserTest(DriveAppCase):
         expect(page.locator("[data-chips] li")).to_have_count(2)
         page.get_by_label("Recipient").fill("Invented Person")
         page.get_by_label("Project", exact=False).first.select_option(self.project)
-        page.get_by_role("button", name="Release selected Drives", exact=True).click()
+        page.locator("[data-release]").click()
         expect(page.locator("tr[data-drive-id]")).to_have_count(2)
         self.assertEqual(self.api.drive(self.second)["events"], [])
+
+    def test_a_shared_label_adds_nothing_and_the_button_and_add_stay_on_one_line(self):
+        self.release_drives()
+        self.api.add_drive(label="synthetic first", serial="SYN-TWIN")
+        page = self.page
+        for width in (375, 1280):
+            page.set_viewport_size({"width": width, "height": 900})
+            page.goto(self.base + "/shipments/new")
+            expect(page.locator("[data-release]")).to_have_text("Release drives")
+            add = page.get_by_role("button", name="Add", exact=True)
+            self.assertLess(add.evaluate("b => b.getBoundingClientRect().height"), 48)
+            box = page.get_by_label("Scan or type a serial, label or QR code")
+            box.fill("synthetic first")
+            box.press("Enter")
+            expect(
+                page.get_by_text("more than one drive has this label; scan the serial")
+            ).to_be_visible()
+            expect(page.locator("[data-chips] li")).to_have_count(0)
+            box.fill("SYN-TWIN")
+            box.press("Enter")
+            box.fill("SYN-THIRD")
+            box.press("Enter")
+            expect(page.locator("[data-release]")).to_have_text("Release 2 drives")
+            page.get_by_role("button", name="Remove synthetic third").click()
+            expect(page.locator("[data-release]")).to_have_text("Release 1 drive")
 
     def test_a_code_left_in_the_box_is_added_when_releasing_and_an_unknown_one_stops_it(self):
         self.release_drives()
@@ -385,11 +410,11 @@ class BrowserTest(DriveAppCase):
         page.get_by_label("Recipient").fill("Invented Person")
         box = page.get_by_label("Scan or type a serial, label or QR code")
         box.fill("NOPE-9")
-        page.get_by_role("button", name="Release selected Drives", exact=True).click()
+        page.locator("[data-release]").click()
         expect(page.get_by_text("NOPE-9: no drive with this serial")).to_be_visible()
         self.assertEqual(page.url, self.base + "/shipments/new")
         box.fill("SYN-THIRD")
-        page.get_by_role("button", name="Release selected Drives", exact=True).click()
+        page.locator("[data-release]").click()
         expect(page.locator("tr[data-drive-id]")).to_have_count(1)
 
     def test_pick_from_list_is_the_way_to_release_without_a_scanner(self):
@@ -404,7 +429,7 @@ class BrowserTest(DriveAppCase):
         expect(page.locator("[data-chips] li")).to_have_count(0)
         page.locator(f'.checklist input[value="{self.third}"]').check()
         page.get_by_label("Recipient").fill("Invented Person")
-        page.get_by_role("button", name="Release selected Drives", exact=True).click()
+        page.locator("[data-release]").click()
         expect(page.locator("tr[data-drive-id]")).to_have_count(1)
         self.assertEqual(self.api.drive(self.third)["drive"]["status"], "released")
 
@@ -417,7 +442,7 @@ class BrowserTest(DriveAppCase):
         page.get_by_label("Recipient").fill("Invented Person")
         page.get_by_label("Project", exact=False).first.select_option(self.other)
         page.get_by_label("Scan or type a serial, label or QR code").fill("SYN-FIRST")
-        page.get_by_role("button", name="Release selected Drives", exact=True).click()
+        page.locator("[data-release]").click()
         expect(page.locator("tr[data-drive-id]")).to_have_count(1)
         page.goto(self.base + "/shipments/new")
         expect(page.get_by_label("Recipient")).to_have_value("Invented Person")
@@ -450,7 +475,7 @@ class BrowserTest(DriveAppCase):
         page.get_by_label("Scan or type a serial, label or QR code").fill("QR-2")
         page.get_by_role("button", name="Add", exact=True).click()
         page.get_by_label("Recipient").fill("Invented Person")
-        page.get_by_role("button", name="Release selected Drives", exact=True).click()
+        page.locator("[data-release]").click()
         expect(page.locator("tr[data-drive-id]")).to_have_count(1)
 
     def test_record_custody_for_a_pile_of_drives_shows_each_result(self):

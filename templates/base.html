@@ -94,17 +94,23 @@ function releaseAndReceive() {
     var errors = form.querySelector("[data-scan-errors]");
     var none = form.querySelector("[data-chips-empty]");
     var boxes = Array.prototype.slice.call(form.querySelectorAll('.checklist input[name="drive_id"]'));
-    function show() { none.hidden = chips.children.length > 0; }
+    function show() {
+      none.hidden = chips.children.length > 0;
+      var go = form.querySelector("[data-release]");
+      var n = chips.children.length;
+      if (go) go.textContent = n ? "Release " + n + (n === 1 ? " drive" : " drives") : "Release drives";
+    }
     function find(text) {
       var needle = lookup(text);
       var fields = ["serial", "qr", "value", "label"];
       for (var i = 0; i < fields.length; i++) {
-        for (var j = 0; j < boxes.length; j++) {
-          var value = fields[i] === "value" ? boxes[j].value : boxes[j].dataset[fields[i]];
-          if (value && value.toLowerCase() === needle) return boxes[j];
-        }
+        var hits = boxes.filter(function (box) {
+          var value = fields[i] === "value" ? box.value : box.dataset[fields[i]];
+          return value && value.toLowerCase() === needle;
+        });
+        if (hits.length) return fields[i] === "label" ? hits : hits.slice(0, 1);
       }
-      return null;
+      return [];
     }
     function chipFor(id) { return chips.querySelector('[data-drive="' + id + '"]'); }
     function add(box) {
@@ -137,10 +143,10 @@ function releaseAndReceive() {
       boxes.forEach(function (box) { if (box.value === id) box.checked = false; });
       show();
     }
-    function complain(text) {
+    function complain(text, many) {
       var item = document.createElement("li");
       item.className = "scan-error";
-      item.textContent = text + ": no drive with this serial";
+      item.textContent = text + (many ? ": more than one drive has this label; scan the serial" : ": no drive with this serial");
       errors.appendChild(item);
       dismissible(item);
     }
@@ -154,8 +160,8 @@ function releaseAndReceive() {
       var bad = 0;
       text.split(/[\r\n,;\t]+/).forEach(function (code) {
         if (!code.trim()) return;
-        var box = find(code);
-        if (box) add(box); else { complain(code.trim()); bad++; }
+        var hits = find(code);
+        if (hits.length === 1) add(hits[0]); else { complain(code.trim(), hits.length > 1); bad++; }
       });
       return bad;
     }

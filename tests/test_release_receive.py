@@ -71,6 +71,20 @@ class ReleaseFormTests(DriveAppCase):
         self.assertIn("NOPE-1: no drive with this serial", html)
         self.assertNotIn("SYN-C: no drive with this serial</li>", html)
 
+    def test_a_label_shared_by_two_drives_adds_neither_and_says_to_scan_the_serial(self):
+        twin = self.api.add_drive(label="Synthetic A", serial="SYN-TWIN")
+        html = self.add("Synthetic A\nSYN-C", [self.b]).get_data(as_text=True)
+        self.assertEqual(chips(html), [self.b, self.c])
+        self.assertIn("Synthetic A: more than one drive has this label; scan the serial", html)
+        self.assertEqual(chips(self.add("SYN-TWIN").get_data(as_text=True)), [twin])
+        self.assertEqual(chips(self.add("SYN-A").get_data(as_text=True)), [self.a])
+
+    def test_the_release_button_counts_the_added_drives(self):
+        self.assertIn(">Release drives</button>", self.text("/shipments/new"))
+        self.assertIn(">Release 1 drive</button>", self.text(f"/shipments/new?drive={self.a}"))
+        html = self.add("SYN-A\nSYN-B").get_data(as_text=True)
+        self.assertIn(">Release 2 drives</button>", html)
+
     def test_a_code_is_never_echoed_unescaped(self):
         html = self.add("<b>x</b>").get_data(as_text=True)
         self.assertNotIn("<b>x</b>", html)
@@ -202,6 +216,14 @@ class ReceiveTests(DriveAppCase):
             [e["kind"] for e in self.events(self.a)], ["received", "released", "returned"]
         )
         self.assertEqual(self.events(self.a)[-1]["party"]["ref"]["text"], "Invented Person")
+
+    def test_a_shared_label_is_not_guessed_on_the_receive_form_either(self):
+        self.api.add_drive(label="Synthetic A", serial="SYN-TWIN")
+        html = self.submit(self.URL, action="add", scan="Synthetic A", drive_id=[]).get_data(
+            as_text=True
+        )
+        self.assertEqual(chips(html), [])
+        self.assertIn("more than one drive has this label; scan the serial", html)
 
     def test_when_nothing_is_added_the_form_comes_back_with_a_reason(self):
         response = self.record([])

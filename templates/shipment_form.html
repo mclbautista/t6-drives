@@ -19,7 +19,7 @@
 <div class="field field--wide"><label for="f-recipient">Taken by, if someone else collected them (optional)</label><input id="f-recipient" name="recipient" value="{{ form.get('recipient', '') }}"></div>
 <div class="field field--wide"><label for="f-reason">Reason</label><input id="f-reason" name="reason" value="{{ form.get('reason', '') }}"></div>
 </div></fieldset>
-<div class="form-actions"><button class="btn btn--primary" name="action" value="release">Release selected Drives</button><a class="btn btn--quiet" href="/shipments">Cancel</a></div>
+<div class="form-actions"><button class="btn btn--primary" name="action" value="release" data-release>Release {% if chosen %}{{ chosen|length }} {{ "drive" if chosen|length == 1 else "drives" }}{% else %}drives{% endif %}</button><a class="btn btn--quiet" href="/shipments">Cancel</a></div>
 </form>
 </div>
 {% endblock %}

@@ -63,20 +63,23 @@ def bare_code(code: str) -> str:
     return code.rsplit("/qr/", 1)[1].strip("/") if "/qr/" in code else code
 
 
-def match_drive(drives: Sequence[Mapping[str, Any]], code: str) -> Mapping[str, Any] | None:
-    """The Drive a serial, label, QR code or ID names, ignoring case; the serial wins over a label."""
+def match_drives(drives: Sequence[Mapping[str, Any]], code: str) -> list[Mapping[str, Any]]:
+    """The Drives a serial, QR code, ID or label names, ignoring case; the first kind of match that finds any wins.
+
+    A serial, QR code or ID names one Drive. A label can be shared, which is why this is a list.
+    """
     needle = bare_code(code).casefold()
     for field in ("serial", "qr_code", "id", "label"):
-        for drive in drives:
-            if (drive.get(field) or "").casefold() == needle:
-                return drive
-    return None
+        found = [d for d in drives if (d.get(field) or "").casefold() == needle]
+        if found:
+            return found[:1] if field != "label" else found
+    return []
 
 
 def scan_state(
     form: Any, drives: Sequence[Mapping[str, Any]], listed: Sequence[str] = ()
 ) -> tuple[list[str], list[str]]:
-    """The Drive IDs a scan-to-add form holds after this post, and the codes that matched no Drive.
+    """The Drive IDs a scan-to-add form holds after this post, and a message for each code that matched no Drive or more than one.
 
     The ones already added stay (minus one removed with its chip button), and every code in the scan box is added.
     """
@@ -84,11 +87,13 @@ def scan_state(
     chosen = [d for d in dict.fromkeys([*listed, *form.getlist("drive_id")]) if d != removed]
     unknown: list[str] = []
     for code in split_codes(form.get("scan", "")):
-        found = match_drive(drives, code)
-        if found is None:
-            unknown.append(code)
-        elif found["id"] not in chosen:
-            chosen.append(found["id"])
+        found = match_drives(drives, code)
+        if not found:
+            unknown.append(f"{code}: no drive with this serial")
+        elif len(found) > 1:  # adding one of them would be a guess
+            unknown.append(f"{code}: more than one drive has this label; scan the serial")
+        elif found[0]["id"] not in chosen:
+            chosen.append(found[0]["id"])
     return chosen, unknown
 
 

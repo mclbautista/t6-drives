@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ title or "Custody recorded" }}{% endblock %}
+{% block content %}
+<div class="page-head"><h1>{{ title or "Custody recorded" }}</h1></div>
+<ul class="stack results" data-results>
+{% for r in results %}<li class="card result result--{{ r.state }}"><span class="result-name">{{ r.label }}</span>{% if r.state == 'done' %}<span class="badge badge--ok">Done</span>{% elif r.state == 'waiting' %}<span class="badge badge--queued">{{ words.WAITING_TO_SEND }}</span>{% else %}<span class="badge badge--failed">Refused</span><span class="result-why">{{ r.reason|plain }}</span>{% endif %}</li>
+{% endfor %}</ul>
+{% if results|selectattr('state', 'equalto', 'waiting')|list %}<p role="status">The t6 API cannot be reached, so these are waiting to be sent. Each will be recorded once when it is back.</p><p><a class="btn" href="/outbox">See what is waiting to be sent</a></p>{% endif %}
+<p>{% if not title %}<a class="btn btn--primary" href="/custody/receive">Record more</a> {% endif %}<a class="btn{% if title %} btn--primary{% else %} btn--quiet{% endif %}" href="/drives">Back to Drives</a></p>
+{% endblock %}

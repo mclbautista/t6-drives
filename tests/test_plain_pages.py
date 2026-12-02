@@ -32,6 +32,7 @@ BANNED = (
     "promote",
     "outbox",
     "[person",
+    "unresolved:",
 )
 
 
@@ -142,20 +143,23 @@ class PlainPageCase(DriveAppCase):
         drive = f"/drive/{self.drive}"
         return [
             "/",
-            "/?q=plain",
-            "/?status=released",
+            "/drives",
+            "/drives?q=plain",
+            "/drives?status=released",
+            "/drives?status=released&overdue=1&sort=since&dir=desc",
+            "/drives?sort=drive",
             "/new",
             "/projects",
-            "/projects?q=syn&out=1&kind=name_only&sort=total",
+            "/projects?q=syn&out=1&kind=name_only&sort=total&dir=asc",
             f"/projects/view?project={self.project}",
             "/projects/view?project=Synthetic%20text%20project",
-            "/movements",
-            f"/movements?drive={self.moved}",
+            "/log",
+            "/log?tab=shipments",
+            f"/log?tab=movements&drive={self.moved}",
             f"/movements/{self.movement}/correct",
             f"/movements/{self.movement}",
             "/people/new",
-            "/inbox",
-            "/exceptions",
+            "/exceptions/report",
             drive,
             f"/drive/{self.other}",
             f"/drive/{self.late}",
@@ -168,8 +172,8 @@ class PlainPageCase(DriveAppCase):
             drive + "/catalog",
             drive + "/catalog?on=2026-11-09",
             drive + f"/catalog?diff={self.snapshot}",
-            "/shipments",
             "/shipments/new",
+            "/custody/receive",
             f"/shipments/{self.shipment}",
             "/outbox",
         ]
@@ -191,6 +195,47 @@ class EveryPageIsPlainTests(PlainPageCase):
                     found.append((url, word))
         self.assertEqual(found, [])
 
+    def test_a_person_is_shown_by_name_and_never_by_id_on_every_page_that_names_one(self):
+        from t6.notion.testing import title
+
+        page = self.api.notion.add_page("contacts", {"Name": title("Invented Named Courier")})
+        person = self.api.people_write(
+            self.api.api.people, "add", {"page_id": page["id"], "kind": "staff"}, "setup"
+        )["person_id"]
+        unknown = "t6n_" + "0" * 32
+        listed = self.api.read("movement_list", MovementListInput, drive=self.moved)["movements"]
+        row = {**listed[0], "person": person, "project": None}
+        gone = {**row, "id": "t6m_" + "9" * 32, "person": unknown}
+        self.api.answers["/v1/movement/list"] = {
+            "outcome": "done",
+            "result": {"movements": [row, gone]},
+        }
+        self.api.answers["/v1/drive/overdue"] = {
+            "outcome": "done",
+            "result": {
+                "overdue": [
+                    {
+                        "drive_id": self.late,
+                        "label": "Synthetic late",
+                        "serial": "SYN-LATE",
+                        "person": person,
+                        "released_on": "2026-10-01",
+                        "days_out": 62,
+                    }
+                ],
+                "threshold_days": 30,
+                "practice": False,
+            },
+        }
+        for url in ("/", "/log", f"/movements/{row['id']}", f"/movements/{row['id']}/correct"):
+            with self.subTest(url=url):
+                text = visible(self.web.get(url).get_data(as_text=True))
+                self.assertEqual(ID_PATTERN.findall(text), [])
+                self.assertNotIn("t6n_", text)
+                self.assertIn("Invented Named Courier", text)
+        gone_text = visible(self.web.get(f"/movements/{gone['id']}").get_data(as_text=True))
+        self.assertNotIn(unknown, gone_text)
+
     def test_the_pages_that_report_a_problem_are_plain_too(self):
         pages = [
             self.submit(f"/drive/{self.drive}/retire", kind="retired", project="t6p_" + "0" * 24),
@@ -207,7 +252,7 @@ class EveryPageIsPlainTests(PlainPageCase):
             )
         hidden = self.fields("/new")
         self.api.mode = "down"
-        pages.append(self.web.get("/"))
+        pages.append(self.web.get("/drives"))
         pages.append(self.web.post("/new", data={**hidden, "label": "Queued synthetic"}))
         pages.append(self.web.get("/outbox"))  # an entry waits, with its values
         self.api.mode = "up"
@@ -221,10 +266,10 @@ class EveryPageIsPlainTests(PlainPageCase):
         self.assertEqual(found, [])
 
     def test_ids_stay_in_links_and_the_page_still_works(self):
-        html = self.text("/")
+        html = self.text("/drives")
         self.assertIn(f'href="/drive/{self.drive}"', html)
         self.assertIn(f'value="{self.project}"', self.text(f"/drive/{self.drive}"))
-        self.assertIn(f'href="/movements/{self.movement}/correct"', self.text("/movements"))
+        self.assertIn(f'href="/movements/{self.movement}/correct"', self.text("/log"))
 
 
 class DriveLabelTests(PlainPageCase):
@@ -240,17 +285,17 @@ class DriveLabelTests(PlainPageCase):
         self.assertIn("<title>Synthetic plain master", page)
 
     def test_search_lists_the_label_with_serial_and_project_and_no_id_column(self):
-        text = visible(self.text("/"))
+        text = visible(self.text("/drives"))
         self.assertNotIn("ID Label", text)
         self.assertIn("Synthetic plain master", text)
         self.assertIn("Synthetic Plain Show", text)
 
     def test_project_drop_downs_show_names_only(self):
         for url in (
-            "/",
+            "/drives",
             f"/drive/{self.drive}",
             f"/movements/{self.movement}/correct",
-            "/exceptions",
+            "/",
         ):
             html = self.text(url)
             options = re.findall(r"<option[^>]*>([^<]*)</option>", html)
@@ -287,9 +332,9 @@ class GlossaryTests(PlainPageCase):
             self.assertIn(word, drive)
         self.assertIn("Retire", drive)
         self.assertIn(glossary.WAITING_TO_SEND, visible(self.text("/outbox")))
-        nav = re.search(r'<nav aria-label="Main">(.*?)</nav>', self.text("/"), re.DOTALL)
+        nav = re.search(r'<nav aria-label="Main">(.*?)</nav>', self.text("/drives"), re.DOTALL)
         assert nav is not None
-        self.assertIn(f">{glossary.WAITING_TO_SEND}</a>", nav.group(1))
+        self.assertIn(">Log</a>", nav.group(1))
         self.assertNotIn(">Outbox</a>", nav.group(1))
 
     def test_the_glossary_holds_the_plain_words(self):
@@ -313,7 +358,7 @@ class GlossaryTests(PlainPageCase):
                 "Retire",
             ),
         )
-        for word in BANNED[:-1]:
+        for word in BANNED:
             self.assertNotIn(word, " ".join(glossary.PLAIN.values()).lower())
 
     def test_a_queued_write_waits_on_a_page_with_plain_words(self):

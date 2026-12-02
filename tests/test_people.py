@@ -39,7 +39,7 @@ class PersonPickerTests(DriveAppCase):
         )
 
     def test_the_picker_is_on_the_correction_form_and_the_movements_person_filter(self):
-        for url in (f"/movements/{self.movement()}/correct", "/movements"):
+        for url in (f"/movements/{self.movement()}/correct", "/log"):
             html = self.text(url)
             self.assertRegex(html, r'<input[^>]*name="person"[^>]*data-person-picker', url)
             self.assertIn('href="/people/new?back=', html)
@@ -47,7 +47,7 @@ class PersonPickerTests(DriveAppCase):
     def test_without_a_script_the_picker_is_still_a_text_box_with_a_list_to_fill(
         self,
     ):
-        html = self.text("/movements")
+        html = self.text("/log")
         self.assertIn('list="people-list"', html)
         self.assertIn('<datalist id="people-list">', html)
 

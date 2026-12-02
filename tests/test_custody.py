@@ -45,7 +45,9 @@ class CustodyTests(DriveAppCase):
                 (303, "/drive/" + self.drive),
                 kind,
             )
-            self.assertIn("Custody status: " + status, self.text("/drive/" + self.drive))
+            self.assertIn(
+                "Custody status: " + status.capitalize(), self.text("/drive/" + self.drive)
+            )
         self.assertEqual([e["kind"] for e in self.events()], ["released", "returned", "retired"])
         self.assertEqual(self.events()[2]["reason"], "dead")
         self.assertEqual(self.events()[0]["project"]["page_id"], self.two)
@@ -86,11 +88,12 @@ class CustodyTests(DriveAppCase):
         self.record("received", on="2026-11-02")
         self.submit(self.url, kind="retired", project=self.two, reason="lost in transit")
         html = self.text("/drive/" + self.drive)
-        first, second = html.index("Movement 1: received"), html.index("Movement 2: retired")
-        self.assertLess(first, second)
-        self.assertIn("Business date: 2026-11-02", html)
-        self.assertIn("Synthetic two", html[second:])
-        self.assertIn("Reason: lost in transit", html)
+        history = html.split('id="history"', 1)[1]
+        first, second = history.index(">Retired<"), history.index(">Received<")
+        self.assertLess(first, second)  # newest first
+        self.assertIn("2 Nov 2026", history[second - 120 : second])
+        self.assertIn("Synthetic two", history[first:second])
+        self.assertIn("lost in transit", history[first:second])
         self.assertNotIn("Append correction", html)
 
     def test_the_actor_is_the_custodian_the_api_authenticates_whatever_the_form_says(self):
@@ -106,7 +109,7 @@ class CustodyTests(DriveAppCase):
         self.assertEqual(
             (event["party"]["kind"], event["party"]["ref"]["text"]), ("studio", "Invented Studio")
         )
-        self.assertIn("studio: Invented Studio", self.text("/drive/" + self.drive))
+        self.assertIn("Received back from Invented Studio", self.text("/drive/" + self.drive))
 
     def test_refusals_are_shown_with_their_reason_and_append_nothing(self):
         for kind, data, reason in (

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Contents of {{ d.label or "a Drive" }}{% endblock %}
 {% block content %}
-<div class="page-head"><div class="title-block"><h1>Contents</h1><p class="muted">Drive <a href="/drive/{{ d.id }}">{{ d.label or "No label" }}</a>{% if d.serial %} &middot; {{ d.serial }}{% endif %}</p></div></div>
+<div class="page-head"><div class="title-block"><h1>Contents</h1><p class="muted">Drive <a href="/drive/{{ d.id }}">{{ d.label|drive_label }}</a>{% if d.serial %} &middot; {{ d.serial }}{% endif %}</p></div></div>
 {% if error %}<div class="banner"><p role="alert">{{ error|plain }}</p></div>{% endif %}
 <div class="cols">
 <div class="stack">

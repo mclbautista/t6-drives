@@ -4,28 +4,41 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Drives{% endblock %} - Drives</title>
-<style>{% include "_style.css" %}</style>
+<link rel="icon" type="image/png" href="/static/img/t6-mark.png">
+<link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png">
+<script>document.documentElement.classList.add("js");</script>
+<style>
+@font-face {
+  font-family: "Maven Pro";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/static/fonts/MavenPro-Bold.woff2") format("woff2");
+}
+{% include "_style.css" %}</style>
 </head>
 <body>
 {% set path = request.path %}
 <a class="skip" href="#main">Skip to content</a>
-<header class="site">
+<header class="site{% if practice %} practice{% endif %}">
 <div class="wrap bar">
-<a class="brand" href="/">Drives</a>
+<a class="brand" href="/"><img src="/static/img/t6-mark.png" alt="" width="26" height="26">DRIVES</a>{% if practice %}<span class="tag">PRACTICE</span>{% endif %}
 <nav aria-label="Main">
-<a href="/inbox"{% if path == "/inbox" %} aria-current="page"{% endif %}>Inbox</a>
-<a href="/"{% if path == "/" or path == "/new" or path.startswith("/drive/") %} aria-current="page"{% endif %}>Search</a>
+<a href="/"{% if path == "/" %} aria-current="page"{% endif %}>Today{% if today_count is none %}<span class="count-badge" data-unknown role="img" aria-label="Count not available" title="Count not available">?</span>{% elif today_count %}<span class="count-badge" role="img" aria-label="{{ today_count }} to do">{{ today_count }}</span>{% endif %}</a>
+<a href="/drives"{% if path == "/drives" or path == "/new" or path.startswith("/drive/") %} aria-current="page"{% endif %}>Drives</a>
 <a href="/projects"{% if path.startswith("/projects") %} aria-current="page"{% endif %}>Projects</a>
-<a href="/movements"{% if path.startswith("/movements") %} aria-current="page"{% endif %}>Movements</a>
-<a href="/exceptions"{% if path == "/exceptions" %} aria-current="page"{% endif %}>Exceptions</a>
-<a href="/outbox"{% if path == "/outbox" %} aria-current="page"{% endif %}>{{ words.WAITING_TO_SEND }}</a>
+<a href="/log"{% if path == "/log" or path.startswith("/movements") %} aria-current="page"{% endif %}>Log</a>
 </nav>
+<form class="hsearch" action="/drives" method="get" role="search"><label class="vh" for="h-q">Find a Drive</label><input id="h-q" name="q" type="search" placeholder="Find a Drive" autocomplete="off" enterkeyhint="search"></form>
+<button type="button" class="scan-btn" data-scan-phone>Scan</button>
+{% if waiting_state %}<a class="waiting waiting--{{ waiting_state }}" href="/outbox"><span aria-hidden="true">&#x27F3; </span>{{ words.WAITING_TO_SEND }}: {{ waiting_count }}</a>{% endif %}
 </div>
 </header>
 <main id="main" class="wrap" tabindex="-1">
-{% if practice %}<p class="practice">Practice: records are wiped at the next reload</p>{% endif %}
+{% include "_status.html" %}
 {% block content %}{% endblock %}
 </main>
+<footer class="wrap site-foot"><button type="button" class="linklike" data-shortcuts-open>Keyboard shortcuts <kbd class="keycap" aria-hidden="true">?</kbd></button></footer>
 <script>
 (function () {
   var wait;
@@ -50,6 +63,878 @@
     }, 150);
   });
 })();
+
+/* ---- Release and receive: scan-to-add chips and sticky defaults. Enhancement only: every form posts without it. ---- */
+function releaseAndReceive() {
+  var STORE = "drives.last-used";
+  function lookup(text) {
+    var at = text.indexOf("/qr/");
+    return (at >= 0 ? text.slice(at + 4).replace(/^\/+|\/+$/g, "") : text).trim().toLowerCase();
+  }
+  function lastUsed() {
+    try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch (e) { return {}; }
+  }
+  function keep(form) {
+    var saved = lastUsed();
+    ["person", "project"].forEach(function (name) {
+      var field = form.elements[name];
+      if (field && field.value) saved[name] = field.value;
+    });
+    try { localStorage.setItem(STORE, JSON.stringify(saved)); } catch (e) {}
+  }
+  function prefill(form, wrap) {
+    if (wrap.hasAttribute("data-posted")) return;
+    var saved = lastUsed();
+    ["person", "project"].forEach(function (name) {
+      var field = form.elements[name];
+      var hint = form.querySelector('[data-last-used="' + name + '"]');
+      if (!field || !saved[name] || (name === "person" && field.value)) return;
+      field.value = saved[name];
+      if (field.value === saved[name] && hint) hint.hidden = false;
+    });
+  }
+  function scanForm(form, wrap) {
+    var input = form.querySelector("[data-scan-input]");
+    var chips = form.querySelector("[data-chips]");
+    var errors = form.querySelector("[data-scan-errors]");
+    var none = form.querySelector("[data-chips-empty]");
+    var boxes = Array.prototype.slice.call(form.querySelectorAll('.checklist input[name="drive_id"]'));
+    function show() {
+      none.hidden = chips.children.length > 0;
+      var go = form.querySelector("[data-release]");
+      var n = chips.children.length;
+      if (go) go.textContent = n ? "Release " + n + (n === 1 ? " drive" : " drives") : "Release drives";
+    }
+    function find(text) {
+      var needle = lookup(text);
+      var fields = ["serial", "qr", "value", "label"];
+      for (var i = 0; i < fields.length; i++) {
+        var hits = boxes.filter(function (box) {
+          var value = fields[i] === "value" ? box.value : box.dataset[fields[i]];
+          return value && value.toLowerCase() === needle;
+        });
+        if (hits.length) return fields[i] === "label" ? hits : hits.slice(0, 1);
+      }
+      return [];
+    }
+    function chipFor(id) { return chips.querySelector('[data-drive="' + id + '"]'); }
+    function add(box) {
+      box.checked = true;
+      if (chipFor(box.value)) return;
+      var item = document.createElement("li");
+      item.className = "chip chip--drive";
+      item.setAttribute("data-drive", box.value);
+      var hidden = document.createElement("input");
+      hidden.type = "hidden"; hidden.name = "drive_id"; hidden.value = box.value;
+      item.appendChild(hidden);
+      if (wrap.getAttribute("data-sticky") === "receive") {
+        var name = document.createElement("input");
+        name.type = "hidden"; name.name = "label." + box.value; name.value = box.dataset.label;
+        item.appendChild(name);
+      }
+      var text = document.createElement("span");
+      text.textContent = box.dataset.label + (box.dataset.serial ? " \u00b7 " + box.dataset.serial : "");
+      var drop = document.createElement("button");
+      drop.type = "button"; drop.className = "chip-x"; drop.value = box.value;
+      drop.setAttribute("aria-label", "Remove " + box.dataset.label);
+      drop.innerHTML = "&times;";
+      item.appendChild(text); item.appendChild(drop);
+      chips.appendChild(item);
+      show();
+    }
+    function remove(id) {
+      var item = chipFor(id);
+      if (item) item.remove();
+      boxes.forEach(function (box) { if (box.value === id) box.checked = false; });
+      show();
+    }
+    function complain(text, many) {
+      var item = document.createElement("li");
+      item.className = "scan-error";
+      item.textContent = text + (many ? ": more than one drive has this label; scan the serial" : ": no drive with this serial");
+      errors.appendChild(item);
+      dismissible(item);
+    }
+    function dismissible(item) {
+      var close = document.createElement("button");
+      close.type = "button"; close.className = "chip-x"; close.setAttribute("aria-label", "Dismiss");
+      close.innerHTML = "&times;";
+      item.appendChild(close);
+    }
+    function take(text) {
+      var bad = 0;
+      text.split(/[\r\n,;\t]+/).forEach(function (code) {
+        if (!code.trim()) return;
+        var hits = find(code);
+        if (hits.length === 1) add(hits[0]); else { complain(code.trim(), hits.length > 1); bad++; }
+      });
+      return bad;
+    }
+    Array.prototype.forEach.call(errors.children, dismissible);
+    form.addEventListener("click", function (event) {
+      var target = event.target.closest ? event.target.closest("button") : null;
+      if (!target) return;
+      if (target.classList.contains("chip-x") && chips.contains(target)) {
+        event.preventDefault(); remove(target.value);
+      } else if (target.classList.contains("chip-x") && errors.contains(target)) {
+        event.preventDefault(); target.parentNode.remove(); input.focus();
+      } else if (target.name === "action" && target.value === "add") {
+        event.preventDefault(); take(input.value); input.value = ""; input.focus();
+      }
+    });
+    input.addEventListener("keydown", function (event) {
+      if (event.key !== "Enter") return;
+      event.preventDefault(); take(input.value); input.value = "";
+    });
+    input.addEventListener("paste", function (event) {
+      var pasted = (event.clipboardData || window.clipboardData).getData("text");
+      if (!/[\r\n]/.test(pasted.trim())) return;
+      event.preventDefault(); take(pasted);
+    });
+    boxes.forEach(function (box) {
+      box.addEventListener("change", function () { if (box.checked) add(box); else remove(box.value); });
+    });
+    form.addEventListener("submit", function (event) {
+      if (input.value.trim() && take(input.value)) event.preventDefault();
+      input.value = "";
+    });
+  }
+  document.querySelectorAll("[data-scan-form]").forEach(function (wrap) {
+    var form = wrap.querySelector("form");
+    scanForm(form, wrap);
+    prefill(form, wrap);
+    form.addEventListener("submit", function () { keep(form); });
+  });
+}
+releaseAndReceive();
+/* ---- end Release and receive ---- */
+/* Drives list: live search, click-to-copy serial, row density */
+(function drivesList() {
+  var form = document.querySelector("[data-live-search]");
+  if (!form) return;
+  var box = form.elements.q;
+  var wait, latest = 0;
+  var root = document.documentElement;
+
+  if (box && box.value && document.activeElement === box) box.setSelectionRange(box.value.length, box.value.length);
+
+  function address() {
+    var params = new URLSearchParams();
+    new FormData(form).forEach(function (value, key) { if (value !== "") params.append(key, value); });
+    var text = params.toString();
+    return "/drives" + (text ? "?" + text : "");
+  }
+
+  function swap(url) {
+    var mine = ++latest;
+    fetch(url, { headers: { Accept: "text/html" } })
+      .then(function (r) {
+        if (new URL(r.url).pathname !== "/drives") { window.location.href = r.url; return null; }
+        return r.ok ? r.text() : null;
+      })
+      .then(function (html) {
+        if (html === null || mine !== latest) return;
+        var next = new DOMParser().parseFromString(html, "text/html");
+        document.querySelectorAll("[data-live]").forEach(function (part) {
+          var fresh = next.getElementById(part.id);
+          if (fresh) part.innerHTML = fresh.innerHTML;
+        });
+        history.replaceState(null, "", url);
+      })
+      .catch(function () {});
+  }
+
+  function later() {
+    clearTimeout(wait);
+    wait = setTimeout(function () { swap(address()); }, 200);
+  }
+
+  form.addEventListener("input", function (event) {
+    if (event.target === box) later();
+  });
+  form.addEventListener("change", function (event) {
+    if (event.target.tagName === "SELECT") swap(address());
+  });
+  form.addEventListener("submit", function (event) {
+    event.preventDefault();
+    clearTimeout(wait);
+    swap(address());
+  });
+
+  document.addEventListener("click", function (event) {
+    var serial = event.target.closest ? event.target.closest("[data-copy]") : null;
+    if (!serial) return;
+    var note = serial.nextElementSibling;
+    function done() {
+      if (!note) return;
+      note.textContent = "Copied";
+      setTimeout(function () { note.textContent = ""; }, 1500);
+    }
+    function fallback() {
+      var area = document.createElement("textarea");
+      area.value = serial.getAttribute("data-copy");
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) {}
+      document.body.removeChild(area);
+      if (ok) done();
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(serial.getAttribute("data-copy")).then(done, fallback);
+    } else {
+      fallback();
+    }
+  });
+
+  var density = document.querySelector(".density");
+  function setDensity(choice) {
+    root.setAttribute("data-density", choice);
+    if (density) density.querySelectorAll("button").forEach(function (b) {
+      b.setAttribute("aria-pressed", b.getAttribute("data-density") === choice ? "true" : "false");
+    });
+  }
+  var saved = null;
+  try { saved = localStorage.getItem("drives.density"); } catch (e) {}
+  setDensity(saved === "compact" ? "compact" : "comfortable");
+  if (density) {
+    density.hidden = false;
+    density.addEventListener("click", function (event) {
+      var button = event.target.closest("button[data-density]");
+      if (!button) return;
+      var choice = button.getAttribute("data-density");
+      setDensity(choice);
+      try { localStorage.setItem("drives.density", choice); } catch (e) {}
+    });
+  }
+})();
+/* End Drives list */
+/* Next item focus: after an action the address ends in #item-..., the next row to work on. Enhancement only: the
+   fragment alone moves the view and the :target outline marks the row without it. */
+(function () {
+  function focusTarget() {
+    var id = decodeURIComponent((location.hash || "").slice(1));
+    if (id.indexOf("item-") !== 0) return;
+    var row = document.getElementById(id);
+    if (row && row.focus) row.focus({ preventScroll: false });
+  }
+  focusTarget();
+  window.addEventListener("hashchange", focusTarget);
+})();
+/* End next item focus */
+
+/* ---- Command bar: jump anywhere with Cmd/Ctrl+K. Enhancement only: the header search form works without it. ---- */
+function commandBar() {
+  var ACTIONS = [
+    { name: "Release drives", url: "/shipments/new" },
+    { name: "Record custody", url: "/custody/receive" },
+    { name: "New drive", url: "/new" },
+    { name: "Reload from sheet", url: "/exceptions/reload" }
+  ];
+  var mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  var shell = null, field, list, found = [], active = 0, latest = 0, wait, returnTo;
+
+  var hint = document.getElementById("h-q");
+  if (hint) hint.placeholder = "Find a Drive  " + (mac ? "\u2318K" : "Ctrl K");
+
+  function build() {
+    shell = document.createElement("div");
+    shell.className = "cmdk";
+    shell.innerHTML =
+      '<div class="cmdk-box" role="dialog" aria-modal="true" aria-label="Command bar">' +
+      '<input class="cmdk-input" type="text" role="combobox" aria-expanded="true" aria-controls="cmdk-list"' +
+      ' aria-label="Search Drives, Projects and actions" placeholder="Find a Drive, a Project or an action" autocomplete="off" spellcheck="false">' +
+      '<div class="cmdk-list" id="cmdk-list" role="listbox" aria-label="Results"></div>' +
+      '<p class="cmdk-help" aria-hidden="true">\u2191 \u2193 to move, Enter to open, Esc to close</p></div>';
+    document.body.appendChild(shell);
+    field = shell.querySelector("input");
+    list = shell.querySelector(".cmdk-list");
+    field.addEventListener("input", function () {
+      clearTimeout(wait);
+      wait = setTimeout(search, 120);
+      render([], []);
+    });
+    field.addEventListener("keydown", function (event) {
+      var rows = list.querySelectorAll('[role="option"]');
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        if (!rows.length) return;
+        move((active + (event.key === "ArrowDown" ? 1 : rows.length - 1)) % rows.length);
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        if (rows[active]) go(rows[active].getAttribute("href"));
+        else if (field.value.trim()) go("/drives?q=" + encodeURIComponent(field.value.trim()));
+      } else if (event.key === "Tab") {
+        event.preventDefault();
+      }
+    });
+    shell.addEventListener("mousedown", function (event) {
+      if (event.target === shell) { event.preventDefault(); close(); }
+    });
+    list.addEventListener("mousemove", function (event) {
+      var row = event.target.closest ? event.target.closest('[role="option"]') : null;
+      if (!row) return;
+      var rows = Array.prototype.slice.call(list.querySelectorAll('[role="option"]'));
+      var at = rows.indexOf(row);
+      if (at >= 0 && at !== active) move(at);
+    });
+  }
+
+  function go(url) { close(); window.location.href = url; }
+
+  function move(to) {
+    var rows = list.querySelectorAll('[role="option"]');
+    active = to;
+    Array.prototype.forEach.call(rows, function (row, i) {
+      row.setAttribute("aria-selected", i === to ? "true" : "false");
+      if (i === to) {
+        field.setAttribute("aria-activedescendant", row.id);
+        if (row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
+      }
+    });
+  }
+
+  function option(id, url, title, note) {
+    var row = document.createElement("a");
+    row.id = "cmdk-" + id;
+    row.setAttribute("role", "option");
+    row.setAttribute("aria-selected", "false");
+    row.href = url;
+    var name = document.createElement("span");
+    name.className = "cmdk-name";
+    name.textContent = title;
+    row.appendChild(name);
+    if (note) {
+      var more = document.createElement("span");
+      more.className = "cmdk-note";
+      more.textContent = note;
+      row.appendChild(more);
+    }
+    return row;
+  }
+
+  function group(name, rows) {
+    if (!rows.length) return;
+    var box = document.createElement("div");
+    box.className = "cmdk-group";
+    box.setAttribute("role", "group");
+    box.setAttribute("aria-label", name);
+    var head = document.createElement("div");
+    head.className = "cmdk-head";
+    head.setAttribute("aria-hidden", "true");
+    head.textContent = name;
+    box.appendChild(head);
+    rows.forEach(function (row) { box.appendChild(row); });
+    list.appendChild(box);
+  }
+
+  function render(drives, projects) {
+    var text = field.value.trim().toLowerCase();
+    var actions = ACTIONS.filter(function (a) { return a.name.toLowerCase().indexOf(text) >= 0; });
+    list.textContent = "";
+    group("Drives", drives.map(function (d, i) {
+      return option("d" + i, d.url, d.label, [d.serial, d.status].filter(Boolean).join(" \u00b7 "));
+    }));
+    group("Projects", projects.map(function (p, i) {
+      return option("p" + i, p.url, p.name, p.out ? p.out + " out" : "");
+    }));
+    group("Actions", actions.map(function (a, i) { return option("a" + i, a.url, a.name, ""); }));
+    var any = list.querySelectorAll('[role="option"]').length;
+    if (!any && text) {
+      var none = document.createElement("p");
+      none.className = "cmdk-none";
+      none.textContent = "Nothing matches. Press Enter to search Drives for \u201c" + field.value.trim() + "\u201d.";
+      list.appendChild(none);
+    }
+    field.removeAttribute("aria-activedescendant");
+    if (any) move(0);
+  }
+
+  function json(url) {
+    return fetch(url, { headers: { Accept: "application/json" } })
+      .then(function (r) { return r.ok ? r.json() : {}; })
+      .catch(function () { return {}; });
+  }
+
+  function search() {
+    var text = field.value.trim();
+    var mine = ++latest;
+    if (!text) { render([], []); return; }
+    var q = encodeURIComponent(text);
+    Promise.all([json("/drives?q=" + q), json("/projects?q=" + q)]).then(function (both) {
+      if (mine !== latest) return;
+      render(both[0].drives || [], both[1].projects || []);
+    });
+  }
+
+  function open() {
+    if (!shell) build();
+    if (shell.hidden === false && shell.classList.contains("is-open")) return;
+    returnTo = document.activeElement;
+    shell.hidden = false;
+    shell.classList.add("is-open");
+    field.value = "";
+    render([], []);
+    field.focus();
+  }
+
+  function close() {
+    if (!shell || !shell.classList.contains("is-open")) return;
+    clearTimeout(wait);
+    latest++;
+    shell.classList.remove("is-open");
+    shell.remove();
+    shell = null;
+    if (returnTo && returnTo.focus) returnTo.focus();
+  }
+
+  document.addEventListener("keydown", function (event) {
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      if (shell) close(); else open();
+    } else if (event.key === "Escape" && shell) {
+      event.preventDefault();
+      close();
+    }
+  });
+  window.driveCommandBar = { open: open, close: close };
+}
+commandBar();
+/* ---- end Command bar ---- */
+
+/* ---- Menus: a row menu or the "more" menu closes on a click elsewhere and on Escape. ---- */
+function closeMenus() {
+  var open = "details.row-menu[open], details.more[open]";
+  document.addEventListener("click", function (event) {
+    document.querySelectorAll(open).forEach(function (menu) {
+      if (!menu.contains(event.target)) menu.open = false;
+    });
+  });
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Escape") return;
+    document.querySelectorAll(open).forEach(function (menu) {
+      menu.open = false;
+      menu.querySelector("summary").focus();
+    });
+  });
+}
+closeMenus();
+/* ---- end Menus ---- */
+
+/* ---- Scanner: a USB scanner types a code in a burst of keys (30 ms apart or less) and ends with Enter. ---- */
+function scannerBurst() {
+  var GAP = 30, MIN = 3;
+  var text = "", last = 0, burstAt = 0, toast = null, hideToast;
+  // Other shortcuts can ask whether a burst is under way, and leave the keys alone while it is.
+  // burstedSince(t): did a key arrive within one gap of the one before it after time t? Short bursts end before a check.
+  window.driveScanner = {
+    inBurst: function () { return text.length > 0 && performance.now() - last <= GAP; },
+    burstedSince: function (t) { return burstAt >= t; }
+  };
+
+  function typing(node) {
+    if (!node || !node.tagName) return false;
+    return /^(INPUT|SELECT|TEXTAREA)$/.test(node.tagName) || node.isContentEditable;
+  }
+
+  function say(message, url, linkText) {
+    if (toast) toast.remove();
+    toast = document.createElement("div");
+    toast.className = "scan-toast";
+    toast.setAttribute("role", "status");
+    toast.appendChild(document.createTextNode(message + " "));
+    if (url) {
+      var link = document.createElement("a");
+      link.href = url;
+      link.textContent = linkText;
+      toast.appendChild(link);
+    }
+    document.body.appendChild(toast);
+    clearTimeout(hideToast);
+    hideToast = setTimeout(function () { if (toast) { toast.remove(); toast = null; } }, 6000);
+  }
+
+  function open(raw) {
+    var code = raw.trim();
+    var at = code.indexOf("/qr/");
+    if (at >= 0) { window.location.href = "/qr/" + code.slice(at + 4).replace(/^\/+|\/+$/g, ""); return; }
+    fetch("/drives?q=" + encodeURIComponent(code), { headers: { Accept: "application/json" } })
+      .then(function (r) { return r.ok ? r.json() : {}; })
+      .catch(function () { return {}; })
+      .then(function (found) {
+        if (found.exact) window.location.href = found.exact;
+        else say("No Drive with " + code + ".", "/drives?q=" + encodeURIComponent(code), "Search for it");
+      });
+  }
+  window.driveScanner.open = open;
+
+  document.addEventListener("keydown", function (event) {
+    if (typing(event.target) || event.metaKey || event.ctrlKey || event.altKey) { text = ""; return; }
+    var now = performance.now();
+    if (event.key === "Enter") {
+      var burst = text.length >= MIN && now - last <= GAP;
+      var code = text;
+      text = "";
+      if (burst) { event.preventDefault(); event.stopImmediatePropagation(); open(code); }
+      return;
+    }
+    if (event.key.length !== 1) {
+      if (!/^(Shift|CapsLock|AltGraph|Dead)$/.test(event.key)) text = "";
+      return;
+    }
+    if (text && now - last > GAP) text = "";
+    if (text) { burstAt = now; event.preventDefault(); event.stopImmediatePropagation(); }
+    text += event.key;
+    last = now;
+  }, true);
+}
+scannerBurst();
+/* ---- end Scanner ---- */
+
+/* ---- Phone Scan: the camera where the browser can read codes, else the Drives search box. ---- */
+function phoneScan() {
+  var button = document.querySelector("[data-scan-phone]");
+  if (!button) return;
+
+  function search() {
+    var box = document.getElementById("f-q");
+    if (box) { box.focus(); box.select(); } else { window.location.href = "/drives"; }
+  }
+
+  function camera() {
+    var stream = null, timer = null, shell = document.createElement("div");
+    shell.className = "cmdk";
+    shell.innerHTML =
+      '<div class="cmdk-box scan-cam" role="dialog" aria-modal="true" aria-label="Scan a Drive label">' +
+      '<video playsinline muted></video><p class="cmdk-help">Point the camera at the Drive label.</p>' +
+      '<button type="button" class="btn">Cancel</button></div>';
+    var video = shell.querySelector("video");
+    function stop() {
+      clearInterval(timer);
+      if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+      shell.remove();
+    }
+    shell.querySelector("button").addEventListener("click", stop);
+    var detector;
+    try { detector = new BarcodeDetector({ formats: ["qr_code", "code_128", "code_39", "ean_13"] }); }
+    catch (e) { try { detector = new BarcodeDetector(); } catch (e2) { search(); return; } }
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }).then(function (media) {
+      stream = media;
+      document.body.appendChild(shell);
+      video.srcObject = media;
+      var playing = video.play();
+      if (playing && playing.catch) playing.catch(function () {});
+      var busy = false;
+      timer = setInterval(function () {
+        if (busy) return;
+        busy = true;
+        detector.detect(video).then(function (codes) {
+          busy = false;
+          if (codes && codes.length && codes[0].rawValue) { stop(); window.driveScanner.open(codes[0].rawValue); }
+        }, function () { busy = false; });
+      }, 250);
+    }, search);
+  }
+
+  button.addEventListener("click", function () {
+    if ("BarcodeDetector" in window && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) camera();
+    else search();
+  });
+}
+phoneScan();
+/* ---- end Phone Scan ---- */
+
+/* ---- Prefetch: hovering a Drive row warms its page. ---- */
+(function prefetchDrives() {
+  var seen = {};
+  function warm(event) {
+    var row = event.target.closest ? event.target.closest(".drives-table tbody tr") : null;
+    var link = row ? row.querySelector('a[href^="/drive/"]') : null;
+    if (!link) return;
+    var url = link.getAttribute("href");
+    if (seen[url]) return;
+    seen[url] = true;
+    var tag = document.createElement("link");
+    tag.rel = "prefetch";
+    tag.href = url;
+    document.head.appendChild(tag);
+  }
+  document.addEventListener("mouseover", warm);
+  document.addEventListener("focusin", warm);
+})();
+/* ---- end Prefetch ---- */
+
+/* ---- Batch: row selection and the bar. Enhancement only: the checkboxes and the bar's buttons post without it. ---- */
+(function batchSelection() {
+  var bar = document.querySelector("[data-batch-bar]");
+  if (!bar) return;
+  var count = bar.querySelector("[data-batch-count]");
+  var picked = {};
+  function boxes() { return Array.prototype.slice.call(document.querySelectorAll('input.row-check[name="drive_id"]')); }
+  function refresh() {
+    var all = boxes(), now = {};
+    all.forEach(function (box) { if (box.checked) now[box.value] = true; });
+    picked = now;
+    var n = Object.keys(now).length;
+    bar.hidden = n === 0;
+    count.textContent = n + " selected";
+    document.querySelectorAll("[data-select-all]").forEach(function (head) {
+      head.hidden = false;
+      var on = all.filter(function (box) { return box.checked; }).length;
+      head.checked = all.length > 0 && on === all.length;
+      head.indeterminate = on > 0 && on < all.length;
+    });
+  }
+  function restore() {
+    boxes().forEach(function (box) { box.checked = !!picked[box.value]; });
+    refresh();
+  }
+  function clear() { boxes().forEach(function (box) { box.checked = false; }); refresh(); }
+  document.addEventListener("change", function (event) {
+    var box = event.target;
+    if (!box.matches) return;
+    if (box.matches("[data-select-all]")) {
+      boxes().forEach(function (one) { one.checked = box.checked; });
+    } else if (box.matches('input.row-check[name="drive_id"]')) {
+      boxes().forEach(function (one) { if (one.value === box.value) one.checked = box.checked; });
+    } else {
+      return;
+    }
+    refresh();
+  });
+  bar.querySelector("[data-batch-clear]").addEventListener("click", clear);
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Escape" || bar.hidden) return;
+    var field = event.target.closest ? event.target.closest("input:not(.row-check), textarea, select, details[open]") : null;
+    if (!field) clear();
+  });
+  var results = document.getElementById("drive-results");
+  if (results && window.MutationObserver) new MutationObserver(restore).observe(results, { childList: true });
+  restore();
+})();
+/* ---- end Batch ---- */
+
+/* ---- Shortcuts: single-key accelerators over visible controls, and the ? sheet. Enhancement only. ---- */
+function keyboardShortcuts() {
+  var STORE = "drives.shortcuts";
+  var ROWS = ".q-row, .drives-table tbody tr, .projects-table tbody tr[data-project], " +
+    ".log-table tbody tr[data-movement], .log-table tbody tr[data-shipment]";
+  var GROUPS = [
+    ["Anywhere", [[["/"], "Find a Drive"], [["g", "t"], "Go to Today"], [["g", "d"], "Go to Drives"],
+      [["g", "p"], "Go to Projects"], [["g", "l"], "Go to Log"], [["\u2318K", "Ctrl K"], "Open the command bar"],
+      [["?"], "Show this sheet"], [["Esc"], "Close a menu, clear the selection or leave a field"]]],
+    ["Lists", [[["j", "k"], "Move down or up a row"], [["Enter", "o"], "Open the row"],
+      [["x"], "Select the row (Drives and Log)"]]],
+    ["Today, Approve", [[["1"], "Accept the top guess"], [["n"], "New drive"], [["d"], "Not a drive"], [["s"], "Skip"],
+      [["t"], "Type a label or serial (Other\u2026)"]]],
+    ["Drive page", [[["r"], "Release or Receive back"], [["e"], "Edit"], [["z"], "Take back the last change"]]]
+  ];
+  var enabled = true, pending = null, sheet = null, returnTo = null;
+  try { enabled = localStorage.getItem(STORE) !== "off"; } catch (e) {}
+  function mark() { document.documentElement.setAttribute("data-shortcuts", enabled ? "on" : "off"); }
+  function save(on) {
+    enabled = on;
+    try { localStorage.setItem(STORE, on ? "on" : "off"); } catch (e) {}
+    mark();
+  }
+  mark();
+  // Key hints: a chip drawn by CSS from data-hint, added here so they exist only where the keys work.
+  [["form.q-form button.btn--primary", "1"], ['button[name="choice"][value="new"]', "n"],
+    ['button[name="choice"][value="not_a_drive"]', "d"], ['button[name="choice"][value="none"]', "s"],
+    [".q-other > summary", "t"], [".drive-actions > a.btn--primary", "r"], ['.drive-actions > a[href$="/edit"]', "e"],
+    [".status-line form button", "z"]].forEach(function (hint) {
+    Array.prototype.forEach.call(document.querySelectorAll(hint[0]), function (el) { el.setAttribute("data-hint", hint[1]); });
+  });
+
+  function typing(node) {
+    if (!node || !node.tagName) return false;
+    if (node.isContentEditable || /^(SELECT|TEXTAREA)$/.test(node.tagName)) return true;
+    return node.tagName === "INPUT" && !/^(checkbox|radio|button|submit|reset|image|range|color|file)$/i.test(node.type);
+  }
+  function dialogOpen() { return !!document.querySelector(".cmdk, .sheet"); }
+  // A scanner types its first key like anyone. Wait one burst gap, then act only if no burst followed.
+  function later(fn) {
+    var started = performance.now();
+    setTimeout(function () {
+      var scanner = window.driveScanner;
+      if (scanner && (scanner.inBurst() || scanner.burstedSince(started))) return;
+      fn();
+    }, 40);
+  }
+  // Keys that submit or navigate act once: auto-repeat or a double press must not queue a second click.
+  var busy = false;
+  function once(fn) {
+    return function () {
+      if (busy) return;
+      busy = true;
+      setTimeout(function () { busy = false; }, 3000);
+      fn.apply(null, arguments);
+    };
+  }
+
+  function rows() {
+    return Array.prototype.filter.call(document.querySelectorAll(ROWS), function (row) { return row.getClientRects().length; });
+  }
+  function current() {
+    var at = document.activeElement;
+    return at && at.closest ? at.closest(ROWS) : null;
+  }
+  function step(by) {
+    var list = rows();
+    if (!list.length) return;
+    var at = list.indexOf(current());
+    var to = at < 0 ? (by > 0 ? 0 : list.length - 1) : Math.max(0, Math.min(list.length - 1, at + by));
+    var row = list[to];
+    if (!row.hasAttribute("tabindex")) row.setAttribute("tabindex", "-1");
+    row.focus();
+  }
+  var openRow = once(function (row) {
+    if (!row) return;
+    var links = Array.prototype.filter.call(row.querySelectorAll("a[href]"), function (a) {
+      return !a.matches(".q-thumb, .photo-mark");
+    });
+    var link = links.filter(function (a) { return !a.target; })[0] || links[0];
+    if (link) link.click();
+  });
+  function pick() {
+    var row = current();
+    var box = row && row.querySelector("input.row-check");
+    if (box) box.click();
+  }
+  function post() {
+    var row = current();
+    if (row && row.matches("[data-capture]")) return row;
+    return document.querySelector(".q-row[data-capture]");
+  }
+  function press(selector) {
+    return once(function () {
+      var row = post();
+      var button = row && row.querySelector(selector);
+      if (button) button.click();
+    });
+  }
+  function typed() {
+    var row = post();
+    var box = row && row.querySelector(".q-other");
+    if (!box) return;
+    box.open = true;
+    var field = box.querySelector("input[name=typed]");
+    if (field) field.focus();
+  }
+  function click(selector) {
+    return once(function () {
+      var el = document.querySelector(selector);
+      if (el) el.click();
+    });
+  }
+  var undo = once(function () {
+    var form = document.querySelector(".status-line form");
+    if (!form) return;
+    if (form.requestSubmit) form.requestSubmit(); else form.submit();
+  });
+  function search() {
+    var box = document.querySelector("form[data-live-search] input[name=q]") || document.getElementById("h-q");
+    if (box && box.getClientRects().length) { box.focus(); box.select(); } else { window.location.href = "/drives"; }
+  }
+  function go(url) { return once(function () { window.location.href = url; }); }
+
+  var ACTIONS = {
+    "/": search, j: function () { step(1); }, k: function () { step(-1); },
+    o: function () { openRow(current()); }, x: pick,
+    "1": press("form.q-form button.btn--primary"),
+    n: press('button[name="choice"][value="new"]'),
+    d: press('button[name="choice"][value="not_a_drive"]'),
+    s: press('button[name="choice"][value="none"]'),
+    t: typed,
+    r: click(".drive-actions > a.btn--primary"),
+    e: click('.drive-actions > a[href$="/edit"]'),
+    z: undo, "?": function () { openSheet(); }
+  };
+  var CHORD = { t: "/", d: "/drives", p: "/projects", l: "/log" };
+
+  function closeSheet() {
+    if (!sheet) return;
+    sheet.remove();
+    sheet = null;
+    if (returnTo && returnTo.focus) returnTo.focus();
+  }
+  function openSheet() {
+    if (sheet) return;
+    returnTo = document.activeElement;
+    sheet = document.createElement("div");
+    sheet.className = "cmdk sheet";
+    var html = '<div class="cmdk-box sheet-box" role="dialog" aria-modal="true" aria-labelledby="sheet-title">' +
+      '<h2 id="sheet-title">Keyboard shortcuts</h2><div class="sheet-body">';
+    GROUPS.forEach(function (group) {
+      html += "<h3>" + group[0] + "</h3><dl>";
+      group[1].forEach(function (item) {
+        var keys = item[0].map(function (k) { return '<kbd class="keycap">' + k + "</kbd>"; }).join("");
+        html += "<dt>" + keys + "</dt><dd>" + item[1] + "</dd>";
+      });
+      html += "</dl>";
+    });
+    html += '</div><label class="sheet-switch"><input type="checkbox" role="switch"' + (enabled ? " checked" : "") +
+      "> Single-key shortcuts on</label>" +
+      '<p class="cmdk-help">Turning this off stops every single-key shortcut, including ?. ⌘K, Ctrl K and Esc still work, and so do the buttons and links. Use the Keyboard shortcuts button at the foot of the page to come back.</p></div>';
+    sheet.innerHTML = html;
+    document.body.appendChild(sheet);
+    var box = sheet.querySelector("input");
+    box.addEventListener("change", function () { save(box.checked); });
+    sheet.addEventListener("mousedown", function (event) { if (event.target === sheet) { event.preventDefault(); closeSheet(); } });
+    sheet.addEventListener("keydown", function (event) {
+      if (event.key === "Tab") { event.preventDefault(); box.focus(); }
+    });
+    box.focus();
+  }
+
+  document.addEventListener("click", function (event) {
+    var link = event.target.closest ? event.target.closest("[data-shortcuts-open]") : null;
+    if (link) { event.preventDefault(); openSheet(); }
+  });
+
+  document.addEventListener("keydown", function (event) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    var key = event.key;
+    if (key === "Escape") {
+      if (sheet) { event.preventDefault(); closeSheet(); return; }
+      if (document.querySelector(".cmdk")) return;
+      if (typing(event.target)) { event.target.blur(); return; }
+      Array.prototype.forEach.call(document.querySelectorAll("details[open]"), function (box) { box.open = false; });
+      return;
+    }
+    if (!enabled) return;
+    if (typing(event.target) || dialogOpen()) return;
+    if (key === "Enter") {
+      var row = document.activeElement;
+      if (row && row.matches && row.matches(ROWS)) { event.preventDefault(); openRow(row); }
+      return;
+    }
+    if (key.length !== 1) return;
+    if (pending) {
+      var next = CHORD[key];
+      clearTimeout(pending);
+      pending = null;
+      if (next) { event.preventDefault(); later(go(next)); }
+      return;
+    }
+    if (key === "g") {
+      event.preventDefault();
+      later(function () {
+        pending = setTimeout(function () { pending = null; }, 1500);
+      });
+      return;
+    }
+    if (ACTIONS.hasOwnProperty(key)) {
+      event.preventDefault();
+      later(ACTIONS[key]);
+    }
+  });
+}
+keyboardShortcuts();
+/* ---- end Shortcuts ---- */
 </script>
 </body>
 </html>

@@ -27,35 +27,44 @@ Check: open it from another office machine, which works; a request whose `Host` 
 
 ## Screens
 
+The main navigation is four tabs: Today, Drives, Projects and Log. A "Waiting to send" indicator in the header links to `/outbox`. Every page also has a command bar (Cmd or Ctrl+K) that finds a Drive by label, serial or QR code.
+
 | Screen | t6 verb |
 | --- | --- |
-| `/inbox` | `drive inbox` (waiting Items, newest first), `drive get` (guess labels), `drive approve` (guess, typed Drive, New drive, Not a drive, None). Settled Items disappear; None keeps an Item waiting. Core updates its custodian DM after approval. |
-| `/` search and filters, with each Drive's open Project use | `drive list` |
+| `/` Today | The queue of what needs a person, three groups with counts at the top: Approve posts, Fix and Overdue. `drive inbox` (waiting Items), `drive get` (guess labels), `movement list` (movements that need a Project), `drive exceptions` (sheet rows the reload could not load), `drive overdue` (Drives out more than the API's threshold, 30 days), `drive reload report` (last import). The four reads are kept 15 seconds and read again after any write the app makes. The "Today" badge in the header is the total, or "?" when the API cannot say. |
+| `POST /inbox/<capture>/<item>/approve` | `drive approve` (guess, typed Drive, New drive, Not a drive, None). Settled Items disappear; None keeps an Item waiting. Core updates its custodian DM after approval. |
+| `/drives` | `drive list` (search `q`, `status`, `project`, `review`, `office_location`, `serial`; 50 a page with `page`). `sort=drive` or `sort=since` with `dir=asc` or `dir=desc` sorts here, because the API cannot; `overdue=1` keeps the Drives that `drive overdue` names (and says so in plain words when it cannot be read). Each row shows the status, who has the Drive or else its place, the last movement and its open Project use. Text typed in `q` that is exactly one Drive's serial or QR code goes straight to that Drive (`drive find`). Asked for JSON (`Accept: application/json`), it answers the command bar with a few matches and the exact one. |
 | `/projects` | `drive projects` (API counts, including text-only Projects), `project list` (Project codes). Search by name or code (`q`), filters has drives out (`out=1`) and Registered or Name only, not linked to a Project yet (`kind`), sorts latest movement (default, newest first, Projects with no movement last), A to Z, most drives out, most drives in total (`sort`). |
 | `/projects/view?project=<id or text>` | `drive list`, `drive project-movements` (effective history, newest first, with the coordinator at the time and a To review mark), `person get` (people's names) |
-| `/movements` | `movement list` (Project, person, text and date-range filters) |
-| `/new` serial first | `drive list` (exact accepted serial), then `drive add` |
-| `/drive/<id>` | `drive get` |
+| `/log` | The tab `movements` (default): `movement list` with Project, Drive, person, text and date-range filters; rows can be selected for a batch. The tab `shipments`: `drive shipments`. |
+| `/drive/<id>` | `drive get`: status, who has it, history (custody and Project use, newest first), details, Project use |
 | `/drive/<id>/edit` | `drive edit` (every fact; the form sends the Drive's `version` as `expected_version`, and a Drive that changed meanwhile is shown again) |
+| `/new` serial first | `drive list` (exact accepted serial), then `drive add` |
+| `/shipments/new` Release drives | `drive release` (with a reason and a free-text recipient); scan, type or paste several codes, one on each line |
+| `/custody/receive` Record custody | `drive receive`, `drive return` for a pile of Drives at once |
+| `/shipments/<id>` | `drive shipment` (the manifest shows the facts stored at release) |
+| `POST /drives/batch/release`, `/drives/batch/receive`, `/drives/batch/place` | The bar under the Drives and Log lists. Release opens `/shipments/new` with the selected Drives added and writes nothing; Receive is `drive receive` for each; Set place is `drive edit` for each (a place of TABLE, CABINET, SHELF, BOX or none) and shows each Drive's result. |
+| `/drive/<id>/place` | `drive edit` (place and T6 ownership) |
+| Project use on the Drive page | `drive assign` (with remarks), `drive unassign` (by Assignment number, so one whose Project is text only can be ended) |
 | `/drive/<id>/promote` | `drive promote-serial` (the "Confirm serial" button) |
 | `/drive/<id>/recycle` | `drive recycle` (a new label and Project; the form shows what will change, then the confirm) |
-| Project use on the Drive page | `drive assign` (with remarks), `drive unassign` (by Assignment number, so one whose Project is text only can be ended) |
+| `/drive/<id>/retire` | `drive retire` |
+| `/drive/<id>/custody` (direct URL) | `drive receive`, `drive return`, `drive retire` |
 | `/drive/<id>/qr`, `/qr/<code or id>` | `drive get`, `drive find`, `drive edit` (a printable QR label of the Drive's code; scanning it opens the Drive). A QR code is optional and is not on the forms: the "Add QR" button sets it equal to the Drive's ID, and a T6-owned Drive shows its label with no setup. |
 | `/drive/<id>/catalog` | `drive catalog-snapshots`, `drive catalog-diff`, `drive catalog-at` (scans, what each changed, the contents on a date with `?on=YYYY-MM-DD`), and `drive catalog-snapshot` (upload a JSON manifest) |
 | `POST /helper/catalog` | `drive find`, `drive list`, `drive catalog-snapshot` (JSON endpoint for the custodian Mac helper, authenticated with `DRIVES_HELPER_TOKEN`) |
-| `/drive/<id>/retire` | `drive retire` |
-| `/drive/<id>/custody` (legacy direct URL) | `drive receive`, `drive return`, `drive retire` |
-| `/shipments/new` | `drive release` (with a reason and a free-text recipient) |
-| `/shipments`, `/shipments/<id>` | `drive shipments`, `drive shipment` (the manifest shows the facts stored at release) |
 | `/movements/<id>/correct` | `movement list`, `movement correct` (a correction is a new entry; the original stays in the log, with a link each way) |
-| `/drive/<id>/place` | `drive edit` (place TABLE, CABINET, SHELF, BOX or none, and T6 ownership; the search line shows both) |
-| `/exceptions` | Sheet and data problems in three groups (pick a Project, fix a row in the sheet, overdue T6 drives), each item one sentence and one button, with counts at the top: `movement list` (needs a Project), `movement correct` (set it), `drive overdue`, `drive reload report` (unmapped Project names), `drive exceptions` (rows the reload could not load). Capture approvals live in Inbox. |
-| `/captures/<id>/photo` | `drive capture photo` (kept photo, read for each request) |
+| `POST /movements/<id>/project`, `POST /movements/project` | `movement correct` to set the Project of one movement, or of every movement in a group that shares a sheet Project name (Today, Fix). The status line then offers Undo. |
+| `POST /undo` | `movement correct` (puts the Project back as it was, once, for ten minutes; nothing else can be undone here) |
 | `/movements/<id>`, `/movements/<id>/photo`, `/movements/<id>/photo/delete` | `movement list`, `movement photo-get`, `movement photo-add` (add or replace), `movement photo-delete` (the API lets only the drive custodian or an operator delete) |
-| Movement photos | a movement recorded from TRANSMITTAL shows its capture photo as a thumbnail that opens it (`drive capture photo`) |
+| `/captures/<id>/photo` | `drive capture photo` (kept photo, read for each request; a movement recorded from TRANSMITTAL shows it as a thumbnail that opens it) |
+| `/people/find`, `/people/new` | `contact find`, `contact create` (find or add a person from a person picker; the form shows what will be added, then the confirm) |
 | `/exceptions/reload` | `drive reload` (a summary of what is loaded now, then a confirm; refused in plain words once the system is live) |
+| `/exceptions/report` | `drive reload report` (Project names the sheets use that T6 does not know) |
 | `/outbox` | "Waiting to send": writes waiting for the API, or refused by it |
 | `/health` | none (process readiness) |
+
+Old addresses still work and redirect: `/inbox` to `/#approve` on Today, `/exceptions` to `/#fix` on Today, `/movements` (with its filters) to `/log?tab=movements`, and `/shipments` (with its filters) to `/log?tab=shipments`. `/movements/<id>` and `/shipments/<id>` are real pages, not redirects.
 
 Who acts is the Person the API secret is bound to; the app sends no actor. Projects for the Assignment, custody and shipment forms and the inventory filter come from the API's project reads (kept 5 minutes in memory); only registered Projects can be chosen. A form carries an idempotency key made when it is rendered, so a double submit is one write.
 
@@ -65,16 +74,16 @@ Who acts is the Person the API secret is bound to; the app sends no actor. Proje
 uv pip install --python .venv/bin/python -r requirements-dev.lock
 .venv/bin/python -m playwright install chromium
 .venv/bin/python -m unittest discover -s tests -v
-.venv/bin/python -m compileall -q app.py gateway.py forms.py outbox.py custody.py catalog.py shipments.py reload.py runtime.py glossary.py tools tests
+.venv/bin/python -m compileall -q app.py gateway.py forms.py outbox.py custody.py catalog.py shipments.py reload.py runtime.py glossary.py present.py tools tests
 .venv/bin/mypy
-.venv/bin/ruff check app.py gateway.py forms.py outbox.py custody.py catalog.py shipments.py reload.py runtime.py glossary.py tools tests
-.venv/bin/ruff format --check app.py gateway.py forms.py outbox.py custody.py catalog.py shipments.py reload.py runtime.py glossary.py tools tests
+.venv/bin/ruff check app.py gateway.py forms.py outbox.py custody.py catalog.py shipments.py reload.py runtime.py glossary.py present.py tools tests
+.venv/bin/ruff format --check app.py gateway.py forms.py outbox.py custody.py catalog.py shipments.py reload.py runtime.py glossary.py present.py tools tests
 .venv/bin/python -m build
 ```
 
 The page tests use a synthetic HTTP API (`tests/support.py`), backed by t6's real `VerbAPI` on a temporary database, with scripted HTTP answers for cases such as exact guesses. The API side needs `httpx`, `PyYAML` and `openpyxl`, which are development dependencies only. If Chromium is installed elsewhere, set `DRIVES_CHROMIUM` to its path.
 
-t6 is pinned to core main commit `9b1d673668e164dab3fd36834fe28ec6892f957b` in the dependency files.
+t6 is pinned to core main commit `96b3e9786152b25a284db2a5a1607dbfa0717c7d` in the dependency files.
 
 A scan manifest of about 8,000 files is 1 to 2 MB, so only `POST /drive/<id>/catalog` and `POST /helper/catalog` accept a body up to 12 MB (every other form stays at 64 KB, and the Host check runs first, plus Origin and CSRF on browser forms). A scan the API cannot take is not queued, because the Outbox page would print the whole manifest; the page says the API is unavailable, and uploading again is the same write. The app waits up to 60 seconds for the API to save a scan. The t6 API accepts that large request on its tailnet listener only.
 
@@ -90,9 +99,7 @@ A scan manifest of about 8,000 files is 1 to 2 MB, so only `POST /drive/<id>/cat
 
 A refusal for a step that cannot follow the last custody step (rule `custody`), or for an edit of a Drive that changed (`drive_changed`), is answered 409 and shown to the person; it is never queued or sent again.
 
-The main navigation is Inbox, Search, Projects, Movements, Exceptions and Waiting to send. Recording happens in
-TRANSMITTAL; the legacy custody and release URLs remain available directly. Projects and Movements
-pages show API reads, with movement logs newest first. Retire remains linked from each Drive.
+Recording happens in TRANSMITTAL; Release drives (`/shipments/new`) and Record custody (`/custody/receive`) are the two buttons on Today and Log, and the direct custody URL stays available. The Drives, Projects and Log pages show API reads, with movement logs newest first. Retire remains linked from each Drive.
 Every rendered page uses the API's practice flag for its practice banner; no flag is guessed when
 the API is unavailable.
 
@@ -100,8 +107,8 @@ A capture photo is read from the API for each request and passed on to the brows
 
 A movement photo is optional: one per movement, JPEG, PNG or WebP up to 10 MB, added on the movement page or with a correction (a photo with no other change goes on the entry itself). The app checks the type from the file's first bytes and the size, then sends it straight to `movement photo-add`; it never stores it, and an upload the API cannot take is not queued, because the list of writes waiting to be sent shows every value. Only the forms that carry a photo accept a request larger than 64 KB. The API keeps the files in `T6_DRIVE_PHOTO_DIR` and refuses a delete unless the app's key belongs to `T6_DRIVE_CUSTODIAN_PERSON_ID` or an operator.
 
-Search sends the typed text to `drive list`, which matches label, serial and Project code; each result line shows the status, `place` and `holder` the API returns, and nothing is derived in the app.
+Search sends the typed text to `drive list`, which matches label, serial and Project code; each row shows the status, the `holder` or else the `place` the API returns, and the date of the last movement. Only the sort by Drive or by Since and the overdue view are worked out in the app.
 
 ## Plain words
 
-Pages show a Drive by its label, with its serial and Project underneath. An ID (anything like `t6d_` and hex) appears only in a link, a form value or a data attribute, and in the collapsed "Details" line of a Drive page; never in text or a drop-down. The plain words are in `glossary.py` (Project use, movement, serial, serial to check, Confirm serial, Waiting to send; Retire, Drive and Movement stay). `tests/test_plain_pages.py` renders every page with fixture data and fails on an ID or a system word (Assignment, custody event, accepted or suspected serial, Promote, Outbox, "[person") in the visible text. A message from the API goes through the `plain` filter before it is shown. A new page must be added to the route list in that test.
+Pages show a Drive by its label, with its serial and Project underneath. An ID (anything like `t6d_` and hex) appears only in a link, a form value or a data attribute, and in the collapsed "Details" line of a Drive page; never in text or a drop-down. A person is shown by name: the `person_name` filter looks an ID up with `person get` once per request, and shows a dash when nobody is behind it. The plain words are in `glossary.py` (Project use, movement, serial, serial to check, Confirm serial, Waiting to send; Retire, Drive and Movement stay). `tests/test_plain_pages.py` renders every page with fixture data and fails on an ID or a system word (Assignment, custody event, accepted or suspected serial, Promote, Outbox, "[person") in the visible text. A message from the API goes through the `plain` filter before it is shown. A new page must be added to the route list in that test.

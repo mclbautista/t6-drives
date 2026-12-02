@@ -1,0 +1,1 @@
+{% if status_line %}<div class="status-line" role="status"><p>{{ status_line.text }}</p>{% if status_line.token %}<form class="inline" method="post" action="/undo"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="token" value="{{ status_line.token }}"><button class="btn btn--sm">Undo</button></form>{% endif %}</div>{% endif %}

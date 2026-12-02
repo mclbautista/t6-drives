@@ -4,7 +4,7 @@ import copy
 import logging
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
@@ -38,11 +38,13 @@ from t6.verbs import (
     Refused,
 )
 
+import present
 from glossary import PROJECT_USE
 from outbox import Outbox
 
 log = logging.getLogger("drives.gateway")
 PROJECT_SECONDS = 300.0
+ATTENTION_SECONDS = 15.0
 WRITES: dict[str, type[BaseModel]] = {
     "contact_create": ContactCreateInput,
     "drive_add": DriveAddInput,
@@ -118,8 +120,15 @@ def describe(outcome: Outcome) -> str:
 
 
 class Gateway:
-    def __init__(self, client: Client, outbox: Outbox, retry_interval: float) -> None:
+    def __init__(
+        self,
+        client: Client,
+        outbox: Outbox,
+        retry_interval: float,
+        attention_seconds: float = ATTENTION_SECONDS,
+    ) -> None:
         self.client, self.outbox, self.retry_interval = client, outbox, retry_interval
+        self.attention_seconds = attention_seconds
         self.practice: ContextVar[bool | None] = ContextVar("practice", default=None)
         self._slow = copy.copy(client)
         self._slow.timeout = max(client.timeout, SLOW_SECONDS)
@@ -128,6 +137,9 @@ class Gateway:
         self._tried = time.monotonic()
         self._projects_lock = threading.Lock()
         self._projects: tuple[float, list[dict[str, Any]], dict[str, dict[str, Any]]] | None = None
+        self._attention_lock = threading.Lock()
+        self._attention: tuple[float, dict[str, Any]] | None = None
+        self._writes = 0  # counts the writes tried, so a read that began before one is not kept
 
     def read(self, method: str, inputs: BaseModel) -> dict[str, Any]:
         outcome = call(self.client, method, inputs)
@@ -144,11 +156,38 @@ class Gateway:
             self.practice.set(outcome.result["practice"])
         return dict(outcome.result)
 
+    def attention(self, build: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+        """What needs a person, built by `build` and kept for a short while so each page does not read it again.
+
+        A write forgets it. A build that was running when a write happened is returned but not kept.
+        """
+        with self._attention_lock:
+            kept = self._attention
+            if kept is not None and time.monotonic() - kept[0] <= self.attention_seconds:
+                return kept[1]
+            writes = self._writes
+        built = build()
+        with self._attention_lock:
+            if writes == self._writes:
+                self._attention = (time.monotonic(), built)
+        return built
+
+    def forget_attention(self) -> None:
+        with self._attention_lock:
+            self._attention = None
+            self._writes += 1
+
     def reload(self, key: str, confirm: str | None = None) -> Outcome:
         """`drive reload`: the preview, or with its token the reload. Never queued: it must run when asked."""
-        outcome = call(
-            self._reloader, "drive_reload", DriveReloadInput(idempotency_key=key, confirm=confirm)
-        )
+        self.forget_attention()
+        try:
+            outcome = call(
+                self._reloader,
+                "drive_reload",
+                DriveReloadInput(idempotency_key=key, confirm=confirm),
+            )
+        finally:
+            self.forget_attention()
         if isinstance(outcome, Unavailable):
             raise ApiUnavailable
         return outcome
@@ -169,25 +208,36 @@ class Gateway:
         return self._project_cache()[0]
 
     def project_display(self, ref: Mapping[str, Any] | None) -> str:
-        """A Project reference as the screens show it: its name from the API, or the text an import left."""
+        """A Project reference as the screens show it: its name from the API, or the text an import left.
+
+        Text with no registered Project shows as plain text; `project_is_text_only` says which it is.
+        """
         if ref is None or (ref["page_id"] is None and ref["text"] is None):
             return "Unknown Project"
         if ref["text"] is not None:
-            return "Unresolved: " + ref["text"]
+            return str(ref["text"])
         found = self._project_cache()[1].get(ref["page_id"])
         if found is None:
             return "Unknown Project"
         return str(found["name"])
 
+    def project_is_text_only(self, ref: Mapping[str, Any] | None) -> bool:
+        """Whether the reference is only text from the sheet, so a page can mark it as not linked."""
+        return present.is_text_only(ref)
+
     def _send(self, method: str, values: dict[str, Any], key: str) -> Outcome | Unavailable:
         """The verb's preview, then its confirm, both under `key`: sending it again is the same write."""
         model = WRITES[method]
         client = self._slow if method in NOT_QUEUED else self.client
-        outcome = call(client, method, model(**values, idempotency_key=key))
-        if isinstance(outcome, Preview):
-            outcome = call(
-                client, method, model(**values, idempotency_key=key, confirm=outcome.token)
-            )
+        self.forget_attention()  # even a write that fails may have changed something
+        try:
+            outcome = call(client, method, model(**values, idempotency_key=key))
+            if isinstance(outcome, Preview):
+                outcome = call(
+                    client, method, model(**values, idempotency_key=key, confirm=outcome.token)
+                )
+        finally:
+            self.forget_attention()  # a read that began during the write must not be kept either
         return outcome
 
     def preview(self, method: str, values: dict[str, Any], key: str) -> Outcome:

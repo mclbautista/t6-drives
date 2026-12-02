@@ -50,7 +50,7 @@ rpds-py==2026.9.1
     #   referencing
 segno==1.6.6
     # via t6-drives
-t6 @ git+https://github.com/mclbautista/t6-core.git@767c2390485299c0e0de22353548b21a0c3f819e
+t6 @ git+https://github.com/mclbautista/t6-core.git@96b3e9786152b25a284db2a5a1607dbfa0717c7d
     # via t6-drives
 typing-extensions==4.16.0
     # via

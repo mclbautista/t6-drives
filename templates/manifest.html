@@ -2,6 +2,7 @@
 {% block title %}Shipment of {{ e.on or 'unknown date' }}{% endblock %}
 {% block content %}
 <article id="manifest">
+<p class="print-brand"><img src="/static/img/t6-mark-print.png" alt="" width="48" height="48">TERMINAL SIX</p>
 <div class="page-head"><h1>Shipment of {{ e.on or 'unknown date' }}</h1><div class="actions"><button type="button" class="btn" onclick="window.print()">Print manifest</button></div></div>
 <div class="card manifest-meta">
 <p>Recipient: {% if e.party %}{{ e.party.kind }}{% if e.party.ref.text %}: {{ e.party.ref.text }}{% endif %}{% else %}Unknown recipient{% endif %}</p>
@@ -12,7 +13,7 @@
 <p>Project: {{ display(e.project) }}</p>
 </div>
 <div class="table-scroll"><table class="data"><thead><tr><th>Label</th><th>Serial</th><th>Serial to check</th><th>Description</th><th>Capacity (TB)</th><th>Review state / note</th></tr></thead><tbody>
-{% for r in releases %}{% set d = r.drive %}<tr data-drive-id="{{ d.id }}"><td>{{ d.label or 'Unknown label' }}</td><td>{{ d.serial or 'Unknown serial' }}</td><td>{{ d.suspected_serial or 'None' }}</td><td>{{ d.description or 'Unknown description' }}</td><td>{{ d.capacity_tb if d.capacity_tb is not none else 'Unknown capacity' }}</td><td>{{ 'Needs review' if d.needs_review else 'Not flagged' }}; {{ d.review_note or 'Unknown review note' }}</td></tr>{% endfor %}</tbody></table></div>
+{% for r in releases %}{% set d = r.drive %}<tr data-drive-id="{{ d.id }}"><td>{{ d.label|drive_label }}</td><td>{{ d.serial or 'Unknown serial' }}</td><td>{{ d.suspected_serial or 'None' }}</td><td>{{ d.description or 'Unknown description' }}</td><td>{{ d.capacity_tb if d.capacity_tb is not none else 'Unknown capacity' }}</td><td>{{ 'Needs review' if d.needs_review else 'Not flagged' }}; {{ d.review_note or 'Unknown review note' }}</td></tr>{% endfor %}</tbody></table></div>
 <p class="muted note">{% if facts_at_release %}Drive facts are as they were at release, kept with the shipment{% else %}Drive facts were not kept for this shipment, which was released before the t6 API kept them; these are the facts as they stand now{% endif %}. The release events are the record of the handover. This is not open Project use.</p>
 </article>
 {% endblock %}

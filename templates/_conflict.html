@@ -1,0 +1,6 @@
+{% if changes %}<section id="conflict" class="conflict card">
+<h2>Changed meanwhile</h2>
+<p class="muted">These details changed after you opened the form. Check them before you save again.</p>
+<div class="table-scroll"><table class="data"><thead><tr><th scope="col">Detail</th><th scope="col">When you opened it</th><th scope="col">Now</th></tr></thead>
+<tbody>{% for field, before, now in changes %}<tr><th scope="row">{{ field }}</th><td>{{ before }}</td><td><strong>{{ now }}</strong></td></tr>{% endfor %}</tbody></table></div>
+</section>{% endif %}

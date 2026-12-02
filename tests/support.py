@@ -298,6 +298,24 @@ class SyntheticAPI:
             ),
         )
 
+    def legacy_undated_receipt(self, drive: str, project: str) -> None:
+        """A receipt as the workbook import leaves one: no date, no party, no reason."""
+        from t6.drives import CustodyEvent, CustodyKind, Ref
+        from t6.drives.sqlite import SqliteDriveStore
+
+        SqliteDriveStore(self.registry).append_event(
+            drive,
+            CustodyEvent(
+                kind=CustodyKind.RECEIVED,
+                on=None,
+                party=None,
+                project=Ref(page_id=project),
+                logged_by=Ref(page_id=self.custodian),
+                reason=None,
+                shipment_id=None,
+            ),
+        )
+
 
 class DriveAppCase(unittest.TestCase):
     """The app on a temporary outbox, against `self.api`; `self.web` is its Flask test client."""
@@ -322,7 +340,7 @@ class DriveAppCase(unittest.TestCase):
         self.api = SyntheticAPI(self.directory)
         self.addCleanup(self.stop_api)
         self.outbox = self.directory + "/outbox.json"
-        self.app = create_app(self.api.client(), self.outbox, retry_interval=0)
+        self.app = create_app(self.api.client(), self.outbox, retry_interval=0, attention_seconds=0)
         self.web = self.app.test_client()
 
     def stop_api(self) -> None:
@@ -330,11 +348,12 @@ class DriveAppCase(unittest.TestCase):
             self.api.stop()
 
     def fields(self, url: str) -> dict[str, str]:
-        """The hidden CSRF and idempotency key fields a rendered form carries."""
+        """The hidden CSRF, idempotency key, version and "was" (value when opened) fields a rendered form carries."""
         page = self.web.get(url).get_data(as_text=True)
         found = dict(
             re.findall(
-                r'<input type="hidden" name="(csrf|key|expected_version)" value="([^"]*)"', page
+                r'<input type="hidden" name="(csrf|key|expected_version|was_[a-z_]+)" value="([^"]*)"',
+                page,
             )
         )
         assert "csrf" in found, "CSRF form token missing"

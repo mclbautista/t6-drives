@@ -11,11 +11,17 @@ class SearchTests(DriveAppCase):
     def test_search_finds_partial_label_and_serial(self):
         drive = self.api.add_drive(label="Synthetic violet master", serial="SYN-VIOLET-01")
         other = self.api.add_drive(label="Synthetic unrelated")
-        for query in ("violet", "SYN-VIOLET-01"):
+        for query in ("violet", "VIOLET-01"):
             with self.subTest(query=query):
-                html = self.text("/?" + urlencode({"q": query}))
+                html = self.text("/drives?" + urlencode({"q": query}))
                 self.assertIn(f'href="/drive/{drive}"', html)
                 self.assertNotIn(f'href="/drive/{other}"', html)
+
+    def test_an_exact_serial_opens_the_drive_instead_of_listing_it(self):
+        drive = self.api.add_drive(label="Synthetic violet master", serial="SYN-VIOLET-01")
+        response = self.web.get("/drives?" + urlencode({"q": "SYN-VIOLET-01"}))
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["Location"], "/drive/" + drive)
 
     def test_search_finds_project_code(self):
         project = self.api.project("Synthetic search project")
@@ -31,7 +37,7 @@ class SearchTests(DriveAppCase):
         )
         projects = self.api.read("project_list", ProjectListInput)
         code = next(p["project_code"] for p in projects["projects"] if p["t6_id"] == project)
-        html = self.text("/?" + urlencode({"q": code}))
+        html = self.text("/drives?" + urlencode({"q": code}))
         self.assertIn(f'href="/drive/{drive}"', html)
         self.assertNotIn(f'href="/drive/{other}"', html)
 
@@ -46,12 +52,12 @@ class SearchTests(DriveAppCase):
             party="Invented Recipient",
             party_kind="contact",
         )
-        html = self.text("/?q=released")
-        row = re.search(r"<li>.*?</li>", html, re.DOTALL)
+        html = self.text("/drives?q=released")
+        row = re.search(r"<tbody>.*?</tr>", html, re.DOTALL)
         self.assertIsNotNone(row)
         assert row is not None
         self.assertIn("Invented Recipient", row.group())
-        self.assertIn("released", row.group())
+        self.assertIn("Released", row.group())
 
     def test_new_drive_checks_the_serial_before_asking_for_facts(self):
         drive = self.api.add_drive(label="Synthetic known drive", serial="SYN-KNOWN")
@@ -77,21 +83,23 @@ class SearchTests(DriveAppCase):
         self.assertEqual(saved.status_code, 303)
         self.assertEqual(self.only_drive()["serial"], "SYN-NEW-SERIAL")
 
-    def test_practice_banner_follows_the_api_on_every_page(self):
+    def test_practice_tag_follows_the_api_on_every_page(self):
         from t6.drives.practice import apply_live_setting
 
-        banner = "Practice: records are wiped at the next reload"
+        banner = '<span class="tag">PRACTICE</span>'
         drive = self.api.add_drive(label="Synthetic practice drive")
         pages = [
             "/",
+            "/drives",
+            "/log",
             "/new",
             f"/drive/{drive}",
             f"/drive/{drive}/edit",
             f"/drive/{drive}/custody",
             f"/drive/{drive}/retire",
-            "/shipments",
+            "/log?tab=shipments",
             "/shipments/new",
-            "/exceptions",
+            "/exceptions/report",
             "/outbox",
         ]
         for url in pages:
@@ -101,11 +109,11 @@ class SearchTests(DriveAppCase):
         self.assertFalse(self.api.read("drive_list", DriveListInput)["practice"])
         final_drive = drive
         for url in (
-            "/",
+            "/drives",
             "/new",
-            "/exceptions",
+            "/exceptions/report",
             "/outbox",
-            "/shipments",
+            "/log?tab=shipments",
             "/shipments/new",
             f"/drive/{final_drive}",
             f"/drive/{final_drive}/edit",

@@ -170,7 +170,9 @@ class NoLocalDatabaseTests(DriveAppCase):
     def test_a_session_of_reads_and_writes_leaves_only_the_outbox_file(self):
         project = self.api.project("Synthetic show")
         drive = self.api.add_drive(label="Synthetic one")
-        self.assertEqual(self.text("/new").count("<form"), 1)
+        self.assertEqual(
+            self.text("/new").split("</header>", 1)[1].count("<form"), 1
+        )  # not the header search
         self.assertEqual(self.submit("/new", label="Synthetic two").status_code, 303)
         self.assertEqual(
             self.submit(
@@ -190,7 +192,7 @@ class NoLocalDatabaseTests(DriveAppCase):
 
     def test_the_api_secret_and_address_never_appear_in_an_error_page(self):
         self.api.mode = "down"
-        for url in ("/", "/shipments", "/exceptions", "/shipments/new"):
+        for url in ("/", "/log?tab=shipments", "/exceptions/report", "/shipments/new"):
             body = self.web.get(url)
             self.assertEqual(body.status_code, 503)
             self.assertIn("unavailable", body.get_data(as_text=True).lower())

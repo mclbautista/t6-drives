@@ -147,9 +147,9 @@ class DriveDetailTests(DriveAppCase):
         for shown in (
             "Synthetic one",
             "SYN-9",
-            "Custody status: unknown",
+            "Custody status: Unknown",
             "Unknown ownership",
-            "Needs review</dt><dd>No",
+            "Review</dt><dd>Not flagged",
         ):
             self.assertIn(shown, html)
         for link in ("/", f"/drive/{drive}/edit", f"/drive/{drive}/retire"):

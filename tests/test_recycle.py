@@ -56,7 +56,7 @@ class RecycleTests(DriveAppCase):
             (new["label"], new["open"], new["project"]["page_id"]), ("NEW-1", True, self.new)
         )
         html = self.text(self.page)
-        self.assertIn("Label: OLD-1", html)
+        self.assertIn("OLD-1", html)
         self.assertIn("Previously labelled", html)
 
     def test_a_blank_label_or_the_same_label_and_project_is_refused_in_plain_words(self):

@@ -109,12 +109,14 @@ class ShelfFactTests(DriveAppCase):
         a = self.api.add_drive(label="A", office_location="Office A / Shelf 1", qr_code="QR-1")
         b = self.api.add_drive(label="B", office_location="Office B / Shelf 9")
         self.assertEqual(self.shown("?office_location=office+a"), [a])
-        self.assertEqual(self.shown("?q=qr-1"), [a])
-        self.assertIn("Office B / Shelf 9", self.text("/"))
+        scan = self.web.get("/drives?q=qr-1")  # an exact QR code opens the Drive
+        self.assertEqual((scan.status_code, scan.headers["Location"]), (303, "/drive/" + a))
+        self.api.receive(b, self.api.project("Synthetic shelf project"), on="2026-11-02")
+        self.assertIn("Office B / Shelf 9", self.text("/drives"))
         self.assertEqual(sorted(self.shown("")), sorted([a, b]))
 
     def shown(self, query: str) -> list[str]:
-        html = self.text("/" + query)
+        html = self.text("/drives" + query)
         return [d["id"] for d in self.api.drives() if f'href="/drive/{d["id"]}"' in html]
 
 

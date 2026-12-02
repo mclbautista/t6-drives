@@ -47,10 +47,11 @@ class AssignmentTests(DriveAppCase):
         )
         html = self.text(self.page)
         self.assertIn("Synthetic one", html)
-        self.assertIn("Label: A1", html)
-        self.assertIn("Role: master", html)
-        self.assertIn("Start: 2026-11-01", html)
-        self.assertIn("End: 2026-12-01", html)
+        self.assertIn("Project use started", html)
+        self.assertIn("Project use ended", html)
+        self.assertIn("Synthetic one · as master · A1", html)
+        self.assertIn("1 Nov 2026", html)
+        self.assertIn("1 Dec 2026", html)
 
     def test_a_refusal_is_shown_with_its_reason_and_adds_nothing(self):
         self.add()
@@ -79,9 +80,9 @@ class AssignmentTests(DriveAppCase):
         first, second = self.assignments()
         self.assertEqual((first["end"], first["open"], second["open"]), ("2026-11-11", False, True))
         html = self.text(self.page)
-        self.assertIn("End: 2026-11-11", html)
-        self.assertEqual(html.count("End Project use</button>"), 1)
-        self.assertIn("Custody status: unknown", html)
+        self.assertIn("11 Nov 2026", html)
+        self.assertEqual(html.count(">End</button>"), 1)
+        self.assertIn("Custody status: Unknown", html)
         self.assertEqual(self.api.drive(self.drive)["events"], [])
 
     def test_ending_twice_or_before_the_start_is_refused_and_shown(self):
@@ -107,15 +108,17 @@ class AssignmentTests(DriveAppCase):
     def test_an_assignment_with_project_text_only_is_shown_and_can_be_ended_by_its_number(self):
         self.api.legacy_assignment(self.drive, "SYN")
         html = self.text(self.page)
-        self.assertIn("Unresolved: SYN", html)
-        self.assertIn("Label: legacy", html)
-        self.assertEqual(html.count("End Project use</button>"), 1)
+        self.assertIn("SYN", html)
+        self.assertNotIn("Unresolved", html)
+        self.assertIn("(name only)", html)
+        self.assertIn("legacy", html)
+        self.assertEqual(html.count(">End</button>"), 1)
         self.assertNotIn('name="project" value=', html)
         response = self.submit(f"{self.page}/assignments/1/end", form=self.page, end="2026-11-11")
         self.assertEqual((response.status_code, response.headers["Location"]), (303, self.page))
         [held] = self.assignments()
         self.assertEqual((held["end"], held["open"]), ("2026-11-11", False))
-        self.assertNotIn("End Project use", self.text(self.page))
+        self.assertNotIn(">End</button>", self.text(self.page))
 
     def test_a_remark_on_an_assignment_is_sent_and_shown(self):
         self.assertIn('name="remarks"', self.text(self.page))

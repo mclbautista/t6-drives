@@ -86,26 +86,26 @@ class ProjectTests(DriveAppCase):
             ref = item["project"]
             key = ref["page_id"] or ref["text"]
             row = re.search(
-                r'<li data-project="' + re.escape(key) + r'">(.*?)</li>', html, re.DOTALL
+                r'<tr data-project="' + re.escape(key) + r'">(.*?)</tr>', html, re.DOTALL
             )
             self.assertIsNotNone(row)
             assert row is not None
             for name in ("total", "in_house", "released"):
-                self.assertIn(f'data-count="{name}">{item[name]}</span>', row.group(1))
+                self.assertIn(f'data-count="{name}">{item[name]}</td>', row.group(1))
         self.assertNotIn("Synthetic empty project", html)
-        self.assertIn('href="/projects"', self.text("/"))
-        self.assertIn("Practice: records are wiped", html)
+        self.assertIn('href="/projects"', self.text("/drives"))
+        self.assertIn('<span class="tag">PRACTICE</span>', html)
 
     def test_movements_filters_and_unmatched_rows(self):
         load_projects(self)
-        response = self.web.get("/movements")
+        response = self.web.get("/log")
         self.assertEqual(response.status_code, 200)
         html = response.get_data(as_text=True)
         self.assertIn("Unmatched", html)
         self.assertIn("Synthetic missing", html)
         self.assertIn("Synthetic master", html)
-        self.assertLess(html.index("2026-11-03"), html.index("2026-11-02"))
-        self.assertLess(html.index("2026-11-02"), html.index("2026-11-01"))
+        self.assertLess(html.index("3 Nov 2026"), html.index("2 Nov 2026"))
+        self.assertLess(html.index("2 Nov 2026"), html.index("1 Nov 2026"))
         for filters, included, excluded in [
             ({"project": "Synthetic violet"}, "Synthetic master", "Synthetic text drive"),
             ({"person": "Receiver"}, "Synthetic missing", "Synthetic master"),
@@ -128,10 +128,10 @@ class ProjectTests(DriveAppCase):
             ),
         ]:
             with self.subTest(filters=filters):
-                html = self.text("/movements?" + urlencode(filters))
+                html = self.text("/log?" + urlencode(filters))
                 self.assertIn(included, html)
                 self.assertNotIn(excluded, html)
-        self.assertIn("No movements", self.text("/movements?q=absent"))
+        self.assertIn("No movements", self.text("/log?q=absent"))
 
     def test_project_page_lists_its_drives_and_newest_movements(self):
         load_projects(self)
@@ -152,7 +152,7 @@ class ProjectTests(DriveAppCase):
                 if project == "Synthetic violet":
                     self.assertIn("released", html)
                     self.assertIn("Synthetic missing", html)
-                    self.assertLess(html.index("2026-11-03"), html.index("2026-11-01"))
+                    self.assertLess(html.index("3 Nov 2026"), html.index("1 Nov 2026"))
 
 
 class ProjectMovementHistoryTests(DriveAppCase):
@@ -208,17 +208,17 @@ class ProjectMovementHistoryTests(DriveAppCase):
         response = self.web.get(self.url)
         self.assertEqual(response.status_code, 200)
         text = visible(response.get_data(as_text=True))
-        self.assertIn("2026-11-25 · IN", text)
+        self.assertIn("25 Nov 2026 · IN", text)
         self.assertIn("Receiver: Invented Receiver", text)
         self.assertIn("Coordinator at the time: Invented Later Coordinator", text)
-        self.assertIn("2026-11-20 · OUT", text)
+        self.assertIn("20 Nov 2026 · OUT", text)
         self.assertIn("Recipient: Invented Courier", text)
         self.assertIn(
             "Coordinator at the time: Invented Earlier Coordinator, Invented Later Coordinator",
             text,
         )
         self.assertIn("Synthetic history drive", text)
-        self.assertLess(text.index("2026-11-25"), text.index("2026-11-20"))
+        self.assertLess(text.index("25 Nov 2026"), text.index("20 Nov 2026"))
         for identity in (earlier, later, receiver, self.project, self.drive):
             self.assertNotIn(identity, text)
 
@@ -254,9 +254,11 @@ class ProjectMovementHistoryTests(DriveAppCase):
         response = self.web.get(self.url)
         self.assertEqual(response.status_code, 200)
         text = visible(response.get_data(as_text=True))
-        self.assertIn("Receiver: Unknown", text)
+        # An ID with no person behind it is a dash; no person at all is "Unknown".
+        self.assertIn("Receiver: —", text)
         self.assertIn("Recipient: Unknown", text)
-        self.assertEqual(text.count("Coordinator at the time: Unknown"), 2)
+        self.assertEqual(text.count("Coordinator at the time: —"), 1)
+        self.assertEqual(text.count("Coordinator at the time: Unknown"), 1)
         self.assertIn("Undated · OUT", text)
         self.assertNotIn(missing, text)
 
@@ -289,10 +291,10 @@ class ProjectMovementHistoryTests(DriveAppCase):
         html = self.text("/projects/view?" + urlencode({"project": project}))
         rows = re.findall(r'<li class="card"[^>]*data-movement="[^"]+">(.*?)</li>', html, re.DOTALL)
         self.assertEqual(len(rows), 2)
-        self.assertIn("2026-11-25 · IN", rows[0])
+        self.assertIn("25 Nov 2026 · IN", rows[0])
         self.assertIn("Coordinator at the time: Invented Later Coordinator", rows[0])
         self.assertNotIn("Invented Earlier Coordinator", rows[0])
-        self.assertIn("2026-11-20 · OUT", rows[1])
+        self.assertIn("20 Nov 2026 · OUT", rows[1])
         self.assertIn("Coordinator at the time: Invented Earlier Coordinator", rows[1])
         self.assertNotIn("Invented Later Coordinator", rows[1])
 
@@ -320,9 +322,16 @@ class ProjectSearchTests(DriveAppCase):
     def names(self, query: str = "") -> list[str]:
         """The Projects shown, in order, as the page prints them."""
         html = self.text("/projects" + query)
-        return re.findall(
-            r'<li data-project="[^"]*"><article class="card">\s*<h2><a [^>]*>([^<]*)</a>', html
+        return re.findall(r'<tr data-project="[^"]*">\s*<th scope="row"><a [^>]*>([^<]*)</a>', html)
+
+    def sorted_column(self, query: str) -> tuple[str, str]:
+        """The one column header that says it is sorted, and the way."""
+        html = self.text("/projects" + query)
+        found = re.findall(
+            r'<th [^>]*aria-sort="(ascending|descending)"[^>]*>(.*?)</th>', html, re.DOTALL
         )
+        self.assertEqual(len(found), 1, found)
+        return re.sub(r"<[^>]+>|[▲▼↑↓]", "", found[0][1]).strip(), found[0][0]
 
     def build(self) -> None:
         load_projects(self)  # violet: 2 drives, 1 out; text project: 1 drive, name only
@@ -334,7 +343,7 @@ class ProjectSearchTests(DriveAppCase):
     def test_search_finds_a_project_by_part_of_its_name_in_any_case(self):
         self.build()
         self.assertEqual(self.names("?q=ALPH"), ["Synthetic alpha"])
-        self.assertEqual(self.names("?q=text"), ["Unresolved: Synthetic text project"])
+        self.assertEqual(self.names("?q=text"), ["Synthetic text project"])
         self.assertEqual(self.names("?q=nothing-like-this"), [])
         self.assertIn("No Projects match", self.text("/projects?q=nothing-like-this"))
         self.assertEqual(len(self.names("?q=synthetic")), 3)
@@ -357,46 +366,43 @@ class ProjectSearchTests(DriveAppCase):
 
     def test_filters_narrow_the_list_and_combine(self):
         self.build()
-        self.assertEqual(self.names("?out=1"), ["Unresolved: Synthetic violet"])
+        self.assertEqual(self.names("?out=1"), ["Synthetic violet"])
         self.assertEqual(self.names("?kind=registered"), ["Synthetic alpha"])
         self.assertEqual(
             sorted(self.names("?kind=name_only")),
-            ["Unresolved: Synthetic text project", "Unresolved: Synthetic violet"],
+            ["Synthetic text project", "Synthetic violet"],
         )
-        self.assertEqual(self.names("?kind=name_only&out=1"), ["Unresolved: Synthetic violet"])
+        self.assertEqual(self.names("?kind=name_only&out=1"), ["Synthetic violet"])
         self.assertEqual(self.names("?kind=registered&out=1"), [])
-        self.assertEqual(
-            self.names("?kind=name_only&q=text"), ["Unresolved: Synthetic text project"]
-        )
+        self.assertEqual(self.names("?kind=name_only&q=text"), ["Synthetic text project"])
 
     def test_sorts_order_the_list_as_named(self):
         self.build()
-        plain = lambda query: [n.removeprefix("Unresolved: ") for n in self.names(query)]
         self.assertEqual(self.names(), self.names("?sort=latest"))
         self.assertEqual(
-            plain("?sort=az"), ["Synthetic alpha", "Synthetic text project", "Synthetic violet"]
+            self.names("?sort=az"),
+            ["Synthetic alpha", "Synthetic text project", "Synthetic violet"],
         )
         self.assertEqual(
-            plain("?sort=total"), ["Synthetic alpha", "Synthetic violet", "Synthetic text project"]
+            self.names("?sort=total"),
+            ["Synthetic alpha", "Synthetic violet", "Synthetic text project"],
         )
-        self.assertEqual(plain("?sort=out")[0], "Synthetic violet")
+        self.assertEqual(self.names("?sort=out")[0], "Synthetic violet")
 
     def test_latest_movement_is_the_default_sort_newest_first_with_no_movement_last(self):
         self.build()
         # Alpha goes out on a recording post: a movement on 2026-11-20, newer than violet's 2026-11-03.
         self.api.capture("OUT\nSYN-ALPHA-0\nR: Invented Courier", day="2026-11-20")
-        plain = lambda query: [n.removeprefix("Unresolved: ") for n in self.names(query)]
         self.assertEqual(
-            plain(""), ["Synthetic alpha", "Synthetic violet", "Synthetic text project"]
+            self.names(""), ["Synthetic alpha", "Synthetic violet", "Synthetic text project"]
         )
-        self.assertEqual(plain(""), plain("?sort=latest"))
-        self.assertIn('value="latest" selected', self.text("/projects"))
-        self.assertIn("Latest movement", self.text("/projects"))
+        self.assertEqual(self.names(""), self.names("?sort=latest"))
+        self.assertEqual(self.sorted_column(""), ("Last movement", "descending"))
 
     def test_the_other_sorts_still_work_beside_the_default(self):
         self.build()
         self.assertEqual(
-            [n.removeprefix("Unresolved: ") for n in self.names("?sort=az")],
+            self.names("?sort=az"),
             ["Synthetic alpha", "Synthetic text project", "Synthetic violet"],
         )
 
@@ -404,5 +410,87 @@ class ProjectSearchTests(DriveAppCase):
         self.build()
         self.assertEqual(len(self.names("?sort=bogus&kind=bogus")), 3)
         page = self.text("/projects?q=alph&out=1&kind=registered&sort=total")
-        for kept in ('value="alph"', 'name="out" value="1" checked', 'value="total" selected'):
+        for kept in ('value="alph"', 'name="out" value="1" checked', 'name="sort" value="total"'):
             self.assertIn(kept, page)
+        self.assertEqual(self.sorted_column(""), ("Last movement", "descending"))
+
+    # Projects as a dense table: columns, sortable headers, one filter row, all in the address.
+
+    def test_the_table_has_the_five_columns_with_numbers_right_aligned(self):
+        self.build()
+        html = self.text("/projects")
+        head = re.search(r"<thead>.*?</thead>", html, re.DOTALL)
+        assert head is not None
+        names = [
+            re.sub(r"<[^>]+>|[▲▼↑↓]", "", h).strip()
+            for h in re.findall(r"<th[^>]*>.*?</th>", head.group(0))
+        ]
+        self.assertEqual(names, ["Project", "Total", "In house", "Out", "Last movement"])
+        row = re.search(r'<tr data-project="[^"]*">.*?Synthetic violet.*?</tr>', html, re.DOTALL)
+        assert row is not None
+        self.assertEqual(len(re.findall(r'<td class="num"', row.group(0))), 3)
+        self.assertIn("3 Nov 2026", row.group(0))
+        self.assertIn('title="Tuesday 3 November 2026"', row.group(0))
+        self.assertRegex(row.group(0), r'<td class="num" data-count="total">2</td>')
+        self.assertRegex(row.group(0), r'<td class="num" data-count="released">1</td>')
+        self.assertEqual(html.count("Unknown"), 0)
+
+    def test_a_project_with_no_movement_shows_a_dash_and_a_name_only_project_a_mark(self):
+        self.build()
+        html = self.text("/projects")
+        alpha = re.search(
+            r'<tr data-project="[^"]*">\s*<th[^>]*><a [^>]*>Synthetic alpha.*?</tr>',
+            html,
+            re.DOTALL,
+        )
+        assert alpha is not None
+        self.assertIn("—", alpha.group(0))
+        self.assertNotIn("not linked", alpha.group(0))
+        text = re.search(
+            r'<tr data-project="[^"]*">\s*<th[^>]*><a [^>]*>Synthetic text project.*?</tr>',
+            html,
+            re.DOTALL,
+        )
+        assert text is not None
+        self.assertIn('class="unlinked"', text.group(0))
+
+    def test_header_links_sort_by_each_column_and_flip_the_direction(self):
+        self.build()
+        self.assertEqual(self.sorted_column("?sort=name&dir=asc"), ("Project", "ascending"))
+        self.assertEqual(
+            self.names("?sort=name&dir=desc"),
+            ["Synthetic violet", "Synthetic text project", "Synthetic alpha"],
+        )
+        self.assertEqual(
+            self.names("?sort=total&dir=asc"),
+            ["Synthetic text project", "Synthetic violet", "Synthetic alpha"],
+        )
+        self.assertEqual(self.names("?sort=out&dir=desc")[0], "Synthetic violet")
+        self.assertEqual(self.names("?sort=in_house&dir=asc")[0], "Synthetic alpha")
+        self.assertEqual(self.names("?sort=in_house&dir=desc")[-1], "Synthetic alpha")
+        self.assertEqual(self.sorted_column("?sort=in_house"), ("In house", "descending"))
+        html = self.text("/projects?sort=total&dir=desc&q=synth&kind=registered&out=1")
+        flip = "/projects?sort=total&amp;dir=asc&amp;q=synth&amp;kind=registered&amp;out=1"
+        self.assertIn(f'href="{flip}"', html)
+        self.assertRegex(html, r'href="/projects\?sort=name&amp;dir=asc&amp;q=synth')
+
+    def test_a_project_with_no_movement_stays_last_in_either_direction(self):
+        self.build()  # Synthetic alpha has Drives but no movement
+        self.assertEqual(self.names("?sort=latest&dir=desc")[-1], "Synthetic alpha")
+        self.assertEqual(self.names("?sort=latest&dir=asc")[-1], "Synthetic alpha")
+        self.assertEqual(self.names("?sort=latest&dir=asc")[0], "Synthetic text project")
+
+    def test_search_kind_and_has_drives_out_sit_in_one_filter_row_and_stay_in_the_address(self):
+        self.build()
+        html = self.text("/projects?q=synth&kind=registered&out=1&sort=out&dir=asc")
+        form = re.search(r'<form class="filters[^"]*"[^>]*>(.*?)</form>', html, re.DOTALL)
+        assert form is not None
+        for kept in (
+            'name="q"',
+            'name="kind"',
+            'name="out"',
+            'name="sort" value="out"',
+            'name="dir" value="asc"',
+        ):
+            self.assertIn(kept, form.group(1))
+        self.assertNotIn('<select id="p-sort"', html)

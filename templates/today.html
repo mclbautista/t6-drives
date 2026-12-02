@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Today{% endblock %}
+{% macro ago(value) -%}
+{%- set age = value|relative_age -%}
+<time datetime="{{ value }}" title="{{ value|full_date }}">{{ age }}{% if age[-1:] == "d" %} ago{% endif %}</time>
+{%- endmacro %}
+{% macro picker(id) -%}
+<label class="vh" for="{{ id }}">Project</label><select id="{{ id }}" name="project">{% for p in projects %}<option value="{{ p.t6_id }}">{{ p.name }}</option>{% endfor %}</select>
+{%- endmacro %}
+{% block content %}
+<div class="page-head">
+<h1>Today</h1>
+<div class="actions"><a class="btn" href="/custody/receive">Record custody</a><a class="btn btn--primary" href="/shipments/new">Release drives</a></div>
+</div>
+<p class="today-summary"><span class="stat"><b>{{ approvals }}</b> to approve</span><span class="stat"><b>{{ fixes }}</b> to fix</span><span class="stat"><b>{{ overdue }}</b> overdue</span>{% if not all_clear and report %}<span class="muted">Last import {{ ago(report.at) }}</span>{% endif %}</p>
+
+{% if all_clear %}
+<div class="card all-clear"><p class="empty-title">All clear</p>
+<p class="muted">Nothing needs you right now. {% if report %}Last import {{ ago(report.at) }}.{% else %}No import has run yet.{% endif %}</p></div>
+{% else %}
+
+{% if approvals %}
+<section class="q" id="approve" data-group="approve" data-count="{{ approvals }}">
+<h2>Approve posts <span class="count">{{ approvals }}</span></h2>
+<p class="muted small">Pick what each post is. Skip means leave it waiting; you can choose later.</p>
+<ul class="q-list">{% for c in approvals_list %}
+<li id="item-approve-{{ c.capture }}-{{ c.item }}" tabindex="-1" class="q-row{% if not c.photo_reference %} q-row--bare{% endif %}" data-capture="{{ c.capture }}" data-item="{{ c.item }}">
+{% if c.photo_reference %}<a class="q-thumb" href="/captures/{{ c.photo_reference }}/photo"><img class="capture-photo" src="/captures/{{ c.photo_reference }}/photo" width="48" height="48" alt="Photo from the post" loading="lazy"></a>{% endif %}
+<div class="q-main">
+<p class="q-title"><span class="dir">{{ c.direction }}</span> {{ c.text|plain }}{% if c.recipient %} <span class="muted">&rarr; {{ c.recipient|plain }}</span>{% endif %}</p>
+<p class="muted small">Posted {{ ago(c.posted_at) }}{% if c.post_url %} &middot; <a href="{{ c.post_url }}" target="_blank" rel="noopener noreferrer">Open the post</a>{% endif %}{% if not c.guesses %} &middot; No guesses{% endif %}</p>
+</div>
+<div class="q-acts">
+{% for g in c.guesses %}<form class="q-form" method="post" action="/inbox/{{ c.capture }}/{{ c.item }}/approve">{% include "_hidden.html" %}<input type="hidden" name="drive" value="{{ g.drive }}"><button class="btn {% if loop.first %}btn--primary {% endif %}btn--sm" title="{{ g.reason|plain }}" name="choice" value="drive">{{ g.label|plain }} &middot; {{ (g.confidence * 100)|round|int }}%{% if g.exact %} ✓{% endif %}</button></form>
+{% endfor %}<form class="q-form" method="post" action="/inbox/{{ c.capture }}/{{ c.item }}/approve">{% include "_hidden.html" %}<button class="btn btn--sm" name="choice" value="new">New drive</button><button class="btn btn--sm" name="choice" value="not_a_drive">Not a drive</button><button class="btn btn--sm btn--quiet" title="Leave it waiting" name="choice" value="none">Skip</button></form>
+<details class="q-other"><summary class="btn btn--sm">Other…</summary>
+<form class="inline" method="post" action="/inbox/{{ c.capture }}/{{ c.item }}/approve">{% include "_hidden.html" %}<label for="typed-{{ c.capture }}-{{ c.item }}">Drive label or serial</label><input id="typed-{{ c.capture }}-{{ c.item }}" name="typed" required><button class="btn btn--sm" name="choice" value="drive">Type it</button></form>
+</details>
+</div>
+</li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+{% if fixes %}
+<section class="q" id="fix" data-group="fix" data-count="{{ fixes }}">
+<h2>Fix <span class="count">{{ fixes }}</span></h2>
+{% for group in movement_groups %}<div class="q-group">
+{% set n = group.movements|length %}{% if group.name and n > 1 %}<form class="inline q-batch" method="post" action="/movements/project">{% include "_hidden.html" %}{% for m in group.movements %}<input type="hidden" name="movement" value="{{ m.id }}">{% endfor %}<span>{{ group.name }}: {{ n }} movements share this sheet Project name</span>{{ picker("batch-" ~ loop.index) }}<button class="btn btn--primary btn--sm">Set Project for all {{ n }}</button></form>{% endif %}
+<ul class="q-list">{% for m in group.movements %}
+<li id="item-fix-{{ m.id }}" tabindex="-1" class="q-row{% if not m.capture %} q-row--bare{% endif %}" data-item="project" data-movement="{{ m.id }}">
+{% include "_movement_photo.html" %}
+<div class="q-main"><p class="todo-sentence">The {{ m.direction }} of {{ m.label|drive_label("a") }} on {% if m.on %}{{ m.on|human_date }}{% else %}an unknown date{% endif %} has no Project.</p>
+<p class="muted small">Person: {{ m.person|person_name if m.person else 'Unknown' }} &middot; Place: {{ m.place or 'Unknown' }}</p></div>
+<form class="inline q-acts" method="post" action="/movements/{{ m.id }}/project">{% include "_hidden.html" %}{{ picker("np-" ~ m.id) }}<button class="btn btn--primary btn--sm">Set Project</button></form>
+</li>{% endfor %}</ul></div>{% endfor %}
+{% if rows %}<ul class="q-list">{% for x in rows %}<li class="q-row q-row--bare" data-item="row">
+<div class="q-main"><p class="todo-sentence">Tab “{{ x.sheet }}”, row {{ x.row }}: {{ x.reason }}{% if x.detail %} ({{ x.detail }}){% endif %}.</p></div>
+{% if x.url %}<div class="q-acts"><a class="btn btn--sm" href="{{ x.url }}" target="_blank" rel="noopener noreferrer">Open the sheet</a></div>{% endif %}</li>{% endfor %}</ul>{% endif %}
+</section>
+{% endif %}
+
+<section class="q" id="overdue" data-group="overdue" data-count="{{ overdue }}">
+{% if overdue %}<h2>Overdue <span class="count">{{ overdue }}</span></h2>
+<p class="muted small">Released T6 drives are flagged after {{ threshold_days }} days.</p>
+<ul class="q-list">{% for o in overdue_list %}<li class="q-row q-row--bare" data-item="overdue">
+<div class="q-main"><p class="todo-sentence">{{ o.label|drive_label("A") }}{% if o.serial %} ({{ o.serial }}){% endif %} is with {{ o.person|person_name if o.person else 'someone unknown' }}: out {{ o.days_out }} days, since {{ o.released_on|human_date }}.</p></div>
+<div class="q-acts"><a class="btn btn--sm" href="/drive/{{ o.drive_id }}">Open drive</a></div></li>{% endfor %}</ul>
+{% else %}<p class="muted small">Overdue: none. Released T6 drives are flagged after {{ threshold_days }} days.</p>{% endif %}
+</section>
+{% endif %}
+
+<footer class="q-foot small"><a href="/exceptions/reload">Reload from the sheets</a> &middot; <a href="/exceptions/report">Unknown Project names</a></footer>
+{% endblock %}

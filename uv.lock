@@ -641,7 +641,7 @@ wheels = [
 [[package]]
 name = "t6"
 version = "0.6.28"
-source = { git = "https://github.com/mclbautista/t6-core.git?rev=2f1d88a2b414f2e038c1f0b704cab40c820646f7#2f1d88a2b414f2e038c1f0b704cab40c820646f7" }
+source = { git = "https://github.com/mclbautista/t6-core.git?rev=96b3e9786152b25a284db2a5a1607dbfa0717c7d#96b3e9786152b25a284db2a5a1607dbfa0717c7d" }
 dependencies = [
     { name = "jsonschema" },
     { name = "pydantic" },
@@ -679,7 +679,7 @@ requires-dist = [
     { name = "flask", specifier = "==3.1.3" },
     { name = "gunicorn", specifier = "==23.0.0" },
     { name = "segno", specifier = "==1.6.6" },
-    { name = "t6", git = "https://github.com/mclbautista/t6-core.git?rev=2f1d88a2b414f2e038c1f0b704cab40c820646f7" },
+    { name = "t6", git = "https://github.com/mclbautista/t6-core.git?rev=96b3e9786152b25a284db2a5a1607dbfa0717c7d" },
 ]
 
 [package.metadata.requires-dev]

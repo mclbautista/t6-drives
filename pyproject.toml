@@ -6,7 +6,7 @@ dependencies = [
     "cryptography==46.0.3",
     "gunicorn==23.0.0",
     "flask==3.1.3",
-    "t6 @ git+https://github.com/mclbautista/t6-core.git@2f1d88a2b414f2e038c1f0b704cab40c820646f7",
+    "t6 @ git+https://github.com/mclbautista/t6-core.git@96b3e9786152b25a284db2a5a1607dbfa0717c7d",
     "segno==1.6.6",
 ]
 

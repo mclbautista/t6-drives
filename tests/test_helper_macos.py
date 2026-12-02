@@ -124,7 +124,9 @@ class HelperMacOSE2ETests(DriveAppCase):
             self.app_requests.append((request.method, request.path))
 
         self.server = make_server("127.0.0.1", 0, self.app, request_handler=QuietHandler)
-        thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        thread = threading.Thread(
+            target=self.server.serve_forever, kwargs={"poll_interval": 0.005}, daemon=True
+        )
         thread.start()
         self.addCleanup(thread.join, 10)
         self.addCleanup(self.server.shutdown)

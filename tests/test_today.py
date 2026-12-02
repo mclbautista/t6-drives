@@ -235,27 +235,58 @@ class FixSectionTests(TodayCase):
         self.assertIn("Open the sheet", google)
         self.assertNotIn("<a ", plain)
 
-    def test_movements_without_a_project_can_be_given_one_in_a_single_action(self):
-        project = self.api.project("Synthetic batch project")
+    def two_unnamed_movements(self) -> tuple[str, str]:
         first = self.api.add_drive(label="Synthetic one", serial="SYN-ONE")
         second = self.api.add_drive(label="Synthetic two", serial="SYN-TWO")
         self.api.capture("OUT\nSYN-ONE\nR: Invented Courier", message=1)
         self.api.capture("OUT\nSYN-TWO\nR: Invented Courier", message=2)
+        return first, second
+
+    def test_unrelated_movements_without_a_project_get_no_batch_button(self):
+        self.two_unnamed_movements()
+        html = self.text("/")
+        self.assertEqual(len(rows_of(html, "fix")), 2)
+        self.assertNotIn("Set Project for all", html)
+        self.assertNotIn('action="/movements/project"', html)
+
+    def test_movements_sharing_a_sheet_project_name_are_set_together_in_one_action(self):
+        project = self.api.project("Synthetic batch project")
+        first, second = self.two_unnamed_movements()
+        answer = self.api.read("movement_list", MovementListInput, needs_project=True)
+        for movement in answer["movements"]:
+            movement["project"] = {"page_id": None, "text": "Synthetic Sheet Name"}
+        self.api.answers["/v1/movement/list"] = Done(result=answer).model_dump(mode="json")
         html = self.text("/")
         batch = re.search(r'<form[^>]*action="/movements/project"[^>]*>.*?</form>', html, re.DOTALL)
         assert batch is not None
         self.assertIn("Set Project for all 2", batch.group(0))
         movements = re.findall(r'name="movement" value="([^"]+)"', batch.group(0))
         self.assertEqual(len(movements), 2)
+        del self.api.answers["/v1/movement/list"]
         response = self.submit("/movements/project", form="/", project=project, movement=movements)
         self.assertEqual((response.status_code, response.headers["Location"]), (303, "/#fix"))
+        self.assertIn("Project set on 2 movements.", self.text("/"))
         self.assertEqual(
             self.api.read("movement_list", MovementListInput, needs_project=True)["movements"], []
         )
         for drive in (first, second):
             corrected = [m for m in self.movements(drive=drive) if m["corrects"]]
             self.assertEqual([m["project"]["page_id"] for m in corrected], [project])
-        self.assertNotIn("Set Project for all", self.text("/"))
+
+    def test_a_batch_reports_how_many_were_set_and_which_rows_were_refused(self):
+        project = self.api.project("Synthetic batch project")
+        self.two_unnamed_movements()
+        real = [m["id"] for m in self.movements()]
+        response = self.submit(
+            "/movements/project",
+            form="/",
+            project=project,
+            movement=[real[0], "t6m_" + "0" * 32],
+        )
+        text = visible(response.get_data(as_text=True))
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Project set on 1 of 2 movements.", text)
+        self.assertIn("Movement 2:", text)
 
     def test_a_batch_posts_one_write_per_row_with_its_own_key_and_repeating_it_adds_nothing(self):
         project = self.api.project("Synthetic batch project")
@@ -271,20 +302,6 @@ class FixSectionTests(TodayCase):
             )
             self.assertEqual(response.status_code, 303)
         self.assertEqual(len([m for m in self.movements() if m["corrects"]]), 2)
-
-    def test_rows_that_share_a_sheet_project_name_are_grouped_under_one_action(self):
-        self.api.project("Synthetic named project")
-        self.api.add_drive(label="Synthetic one", serial="SYN-ONE")
-        self.api.add_drive(label="Synthetic two", serial="SYN-TWO")
-        self.api.capture("OUT\nSYN-ONE\nR: Invented Courier", message=1)
-        self.api.capture("OUT\nSYN-TWO\nR: Invented Courier", message=2)
-        answer = self.api.read("movement_list", MovementListInput, needs_project=True)
-        for movement in answer["movements"]:
-            movement["project"] = {"page_id": None, "text": "Synthetic Sheet Name"}
-        self.api.answers["/v1/movement/list"] = Done(result=answer).model_dump(mode="json")
-        html = self.text("/")
-        self.assertEqual(html.count("Set Project for all 2"), 1)
-        self.assertIn("Synthetic Sheet Name", visible(section(html, "fix")))
 
     def test_setting_a_project_while_the_api_is_down_waits_to_send_and_lands_once(self):
         project = self.api.project("Synthetic queued project")

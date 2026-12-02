@@ -46,7 +46,7 @@
 <section class="q" id="fix" data-group="fix" data-count="{{ fixes }}">
 <h2>Fix <span class="count">{{ fixes }}</span></h2>
 {% for group in movement_groups %}<div class="q-group">
-{% set n = group.movements|length %}{% if n > 1 %}<form class="inline q-batch" method="post" action="/movements/project">{% include "_hidden.html" %}{% for m in group.movements %}<input type="hidden" name="movement" value="{{ m.id }}">{% endfor %}<span>{% if group.name %}{{ group.name }}: {% endif %}{{ n }} movements without a Project</span>{{ picker("batch-" ~ loop.index) }}<button class="btn btn--primary btn--sm">Set Project for all {{ n }}</button></form>{% endif %}
+{% set n = group.movements|length %}{% if group.name and n > 1 %}<form class="inline q-batch" method="post" action="/movements/project">{% include "_hidden.html" %}{% for m in group.movements %}<input type="hidden" name="movement" value="{{ m.id }}">{% endfor %}<span>{{ group.name }}: {{ n }} movements share this sheet Project name</span>{{ picker("batch-" ~ loop.index) }}<button class="btn btn--primary btn--sm">Set Project for all {{ n }}</button></form>{% endif %}
 <ul class="q-list">{% for m in group.movements %}
 <li class="q-row{% if not m.capture %} q-row--bare{% endif %}" data-item="project" data-movement="{{ m.id }}">
 {% include "_movement_photo.html" %}

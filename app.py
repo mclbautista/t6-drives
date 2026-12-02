@@ -39,7 +39,7 @@ import present
 from catalog import allow_manifest, register_catalog
 from custody import register_custody
 from forms import finish, new_key, notice, posted_key
-from gateway import ApiRefused, ApiUnavailable, Gateway, Queued
+from gateway import ApiRefused, ApiUnavailable, Gateway, Queued, describe
 from movement_photos import PhotoRefused, allow_photo, chosen_photo, register_photos, send_photo
 from outbox import Outbox
 from reload import register_reload
@@ -269,7 +269,7 @@ def create_app(
         drives: dict[str, dict[str, Any]] = {}
         approvals = []
         for waiting in need["items"]:
-            item = {**waiting, "guesses": [dict(g) for g in waiting["guesses"]]}
+            item = {**waiting, "guesses": [dict(guess) for guess in waiting["guesses"]]}
             chat = str(item["chat_id"])
             topic = f"{item['topic_id']}/" if item["topic_id"] is not None else ""
             item["post_url"] = (
@@ -286,10 +286,12 @@ def create_app(
                 guess["label"] = drives[drive_id]["label"] or "Drive without a label"
                 guess["serial"] = drives[drive_id]["serial"]
             approvals.append(item)
-        # Movements that share a sheet Project name are fixed together; the rest share one group.
+        # Only movements that share the same non-empty sheet Project name are fixed together;
+        # the rest are listed one by one, with no batch.
         groups: dict[str, list[dict[str, Any]]] = {}
         for movement in need["movements"]:
-            groups.setdefault((movement["project"] or {}).get("text") or "", []).append(movement)
+            name = ((movement["project"] or {}).get("text") or "").strip()
+            groups.setdefault(name, []).append(movement)
         report = gateway.read("drive_reload_report", DriveReloadReportInput())["report"]
         counts = need["counts"]
         return render_template(
@@ -940,16 +942,26 @@ def create_app(
             )
             for movement in movements
         ]
-        # A refusal is shown before a queued write; all done goes back to the list.
-        unsettled = sorted(
-            (o for o in outcomes if not isinstance(o, Done)), key=lambda o: isinstance(o, Queued)
-        )
-        return finish(
-            unsettled[0] if unsettled else outcomes[0],
-            lambda done: "/#fix",
-            lambda error: notice(error, "/#fix", "Today"),
-            missing_is_404=False,
-        )
+
+        def label_of(movement: str) -> str:
+            return f"Movement {movements.index(movement) + 1}"
+
+        done = sum(isinstance(o, Done) for o in outcomes)
+        queued = sum(isinstance(o, Queued) for o in outcomes)
+        refused = [
+            f"{label_of(m)}: {describe(o)}"
+            for m, o in zip(movements, outcomes, strict=True)
+            if not isinstance(o, (Done, Queued))
+        ]
+        if refused:
+            summary = f"Project set on {done} of {len(movements)} movements."
+            if queued:
+                summary += f" {queued} waiting to send."
+            return notice(summary + " Not done: " + " ".join(refused), "/#fix", "Today"), 400
+        if queued:
+            return render_template("queued.html"), 202
+        session["flash"] = f"Project set on {done} movement{'' if done == 1 else 's'}."
+        return redirect("/#fix", code=303)
 
     @app.get("/captures/<capture_id>/photo")
     def capture_photo(capture_id):

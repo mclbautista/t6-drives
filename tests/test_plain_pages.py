@@ -9,7 +9,7 @@ import io
 import json
 import re
 import unittest
-from datetime import date, timedelta
+from datetime import UTC, datetime, timedelta
 from html.parser import HTMLParser
 
 from support import DriveAppCase
@@ -112,7 +112,7 @@ class PlainPageCase(DriveAppCase):
             project=self.project,
             party="Invented Recipient",
             party_kind="contact",
-            on=(date.today() - timedelta(days=40)).isoformat(),
+            on=(datetime.now(UTC).date() - timedelta(days=40)).isoformat(),
         )
         self.shipment = self.api.read("drive_shipments", DriveShipmentsInput)["shipments"][0][
             "shipment_id"

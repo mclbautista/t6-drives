@@ -1,51 +1,11 @@
 """Real Chromium: focus lands on the next item after an action, and the status line's Undo works."""
 
-import os
-import threading
-
-from playwright.sync_api import expect, sync_playwright
-from support import DriveAppCase
+from playwright.sync_api import expect
+from support import BrowserCase
 from t6.verbs import MovementListInput
-from werkzeug.serving import WSGIRequestHandler, make_server
 
 
-class QuietHandler(WSGIRequestHandler):
-    def log_request(self, code="-", size="-"):
-        pass
-
-
-class FocusBrowserTest(DriveAppCase):
-    def setUp(self):
-        super().setUp()
-        # As BrowserTest: translate only this test server's exact authority to the one the app's guard allows.
-        self.server = make_server("127.0.0.1", 0, self.app, request_handler=QuietHandler)
-        authority = f"127.0.0.1:{self.server.server_port}"
-        app = self.app
-
-        def test_authority(environ, start_response):
-            if environ.get("HTTP_HOST") == authority:
-                environ["HTTP_HOST"] = "127.0.0.1:5000"
-                if environ.get("HTTP_ORIGIN") == f"http://{authority}":
-                    environ["HTTP_ORIGIN"] = "http://127.0.0.1:5000"
-            return app(environ, start_response)
-
-        self.server.app = test_authority
-        thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-        thread.start()
-        self.addCleanup(thread.join, 10)
-        self.addCleanup(self.server.shutdown)
-        self.base = f"http://127.0.0.1:{self.server.server_port}"
-        self.playwright = sync_playwright().start()
-        self.addCleanup(self.playwright.stop)
-        browser = self.playwright.chromium.launch(executable_path=os.environ.get("DRIVES_CHROMIUM"))
-        self.addCleanup(browser.close)
-        self.page = browser.new_page(viewport={"width": 1280, "height": 900})
-        self.errors: list[str] = []
-        self.page.on("pageerror", lambda error: self.errors.append(str(error)))
-
-    def tearDown(self):
-        self.assertEqual(self.errors, [])
-
+class FocusBrowserTest(BrowserCase):
     def active_id(self) -> str:
         return str(self.page.evaluate("document.activeElement && document.activeElement.id"))
 

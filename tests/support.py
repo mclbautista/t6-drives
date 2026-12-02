@@ -14,11 +14,13 @@ import threading
 import unittest
 from datetime import datetime
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
 from flask import Flask
 from flask.testing import FlaskClient
+from playwright.sync_api import Browser, BrowserContext, Page, Playwright, sync_playwright
 from t6.client import Client
 from t6.notion.testing import FakeNotion, title
 from t6.person import People
@@ -31,6 +33,8 @@ from t6.server.http import TAILNET_BODY_LIMITS, make_server
 from t6.server.queue import JobQueue
 from t6.server.verbs import VerbAPI
 from t6.verbs import Done, Preview
+from werkzeug.serving import WSGIRequestHandler
+from werkzeug.serving import make_server as make_wsgi_server
 
 from app import create_app
 
@@ -110,7 +114,9 @@ class SyntheticAPI:
             body_limits=TAILNET_BODY_LIMITS,  # as the t6 tailnet listener does
         )
         self.port = server.server_port
-        self.thread = threading.Thread(target=server.serve_forever, daemon=True)
+        self.thread = threading.Thread(
+            target=server.serve_forever, kwargs={"poll_interval": 0.005}, daemon=True
+        )
         self.thread.start()
 
     def stop(self) -> None:
@@ -375,3 +381,81 @@ class DriveAppCase(unittest.TestCase):
         drives = self.api.drives()
         assert len(drives) == 1, drives
         return drives[0]
+
+
+class _QuietHandler(WSGIRequestHandler):
+    def log_request(self, code: str | int = "-", size: str | int = "-") -> None:
+        pass
+
+
+class BrowserCase(DriveAppCase):
+    """Shared per-class Chromium instance with isolated BrowserContext and 5 ms WSGI server per test."""
+
+    _playwright: Playwright
+    _browser: Browser
+    context: BrowserContext
+    page: Page
+    base: str
+    errors: list[str]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        cls._playwright = sync_playwright().start()
+        cls._browser = cls._playwright.chromium.launch(
+            executable_path=os.environ.get("DRIVES_CHROMIUM")
+        )
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls._browser.close()
+        cls._playwright.stop()
+        super().tearDownClass()
+
+    def setUp(self) -> None:
+        super().setUp()
+        # Bind an OS-selected port without changing the production authority guard: translate only this
+        # test server's exact authority and same-origin Origin. HTTP tests cover the real Host guard.
+        self.server = make_wsgi_server("127.0.0.1", 0, self.app, request_handler=_QuietHandler)
+        authority = f"127.0.0.1:{self.server.server_port}"
+        app = self.app
+
+        def test_authority(environ, start_response):
+            if environ.get("HTTP_HOST") == authority:
+                environ["HTTP_HOST"] = "127.0.0.1:5000"
+                if environ.get("HTTP_ORIGIN") == f"http://{authority}":
+                    environ["HTTP_ORIGIN"] = "http://127.0.0.1:5000"
+            return app(environ, start_response)
+
+        self.server.app = test_authority
+        thread = threading.Thread(
+            target=self.server.serve_forever, kwargs={"poll_interval": 0.005}, daemon=True
+        )
+        thread.start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(thread.join, 10)
+        self.addCleanup(self.server.shutdown)
+        self.base = f"http://127.0.0.1:{self.server.server_port}"
+        self.context = self._browser.new_context(viewport={"width": 1280, "height": 900})
+        self.addCleanup(self.context.close)
+        self.page = self.context.new_page()
+        self.errors = []
+        self.page.on("pageerror", lambda error: self.errors.append(str(error)))
+        self.addCleanup(self._capture_failure_screenshot)
+
+    def tearDown(self) -> None:
+        self.assertEqual(self.errors, [])
+
+    def _capture_failure_screenshot(self) -> None:
+        if not os.environ.get("CI"):
+            return
+        outcome = getattr(self, "_outcome", None)
+        result = getattr(outcome, "result", None)
+        if result is None:
+            return
+        failed = any(t is self for t, _ in (*result.errors, *result.failures))
+        if failed:
+            out_dir = Path("test-artifacts")
+            out_dir.mkdir(parents=True, exist_ok=True)
+            safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", self.id())
+            self.page.screenshot(path=str(out_dir / f"{safe}.png"), full_page=True)

@@ -19,6 +19,9 @@ class DesignTests(DriveAppCase):
             self.assertIn('name="viewport" content="width=device-width, initial-scale=1"', html)
             self.assertIn("<style>", html, url)
             self.assertIn("prefers-color-scheme: dark", html, url)
+            self.assertIn("#B80F0A", html.upper(), url)
+            self.assertIn("/static/fonts/MavenPro-Bold.woff2", html, url)
+            self.assertIn('rel="icon"', html, url)
             for name in NAV:
                 self.assertIn(f">{name}</a>", html, url)
 

@@ -3,6 +3,7 @@
 {% block content %}
 <div class="page-head"><h1>QR label</h1><div class="actions"><a class="btn" href="/drive/{{ d.id }}">Back to Drive</a></div></div>
 {% if picture %}
+<p class="print-brand"><img src="/static/img/t6-mark-print.png" alt="" width="48" height="48">TERMINAL SIX</p>
 <section class="qr-label card" aria-label="Printable label">
 <div class="qr-picture">{{ picture|safe }}</div>
 <div class="qr-text">

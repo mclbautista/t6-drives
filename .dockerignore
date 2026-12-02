@@ -13,6 +13,9 @@
 !runtime.py
 !movement_photos.py
 !glossary.py
+!present.py
 !templates/
 !templates/*.html
 !templates/*.css
+!static/
+!static/**

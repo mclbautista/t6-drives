@@ -148,12 +148,12 @@ class PlainPageCase(DriveAppCase):
             "/drives?status=released",
             "/new",
             "/projects",
-            "/projects?q=syn&out=1&kind=name_only&sort=total",
+            "/projects?q=syn&out=1&kind=name_only&sort=total&dir=asc",
             f"/projects/view?project={self.project}",
             "/projects/view?project=Synthetic%20text%20project",
-            "/movements",
             "/log",
-            f"/movements?drive={self.moved}",
+            "/log?tab=shipments",
+            f"/log?tab=movements&drive={self.moved}",
             f"/movements/{self.movement}/correct",
             f"/movements/{self.movement}",
             "/people/new",
@@ -171,7 +171,6 @@ class PlainPageCase(DriveAppCase):
             drive + "/catalog",
             drive + "/catalog?on=2026-11-09",
             drive + f"/catalog?diff={self.snapshot}",
-            "/shipments",
             "/shipments/new",
             f"/shipments/{self.shipment}",
             "/outbox",
@@ -227,7 +226,7 @@ class EveryPageIsPlainTests(PlainPageCase):
         html = self.text("/drives")
         self.assertIn(f'href="/drive/{self.drive}"', html)
         self.assertIn(f'value="{self.project}"', self.text(f"/drive/{self.drive}"))
-        self.assertIn(f'href="/movements/{self.movement}/correct"', self.text("/movements"))
+        self.assertIn(f'href="/movements/{self.movement}/correct"', self.text("/log"))
 
 
 class DriveLabelTests(PlainPageCase):

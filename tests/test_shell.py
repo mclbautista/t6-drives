@@ -48,7 +48,7 @@ class FourTabNavTests(DriveAppCase):
             "/inbox",
             "/exceptions",
             "/outbox",
-            "/shipments",
+            "/log?tab=shipments",
             f"/drive/{drive}",
             f"/drive/{drive}/edit",
             f"/drive/{drive}/custody",
@@ -76,7 +76,7 @@ class FourTabNavTests(DriveAppCase):
             f"/drive/{drive}": "Drives",
             "/projects": "Projects",
             "/log": "Log",
-            "/movements": "Log",
+            "/log?tab=shipments": "Log",
         }
         for url, active in expected.items():
             current = [n for n, _, on in tabs(self.text(url)) if on]
@@ -85,10 +85,11 @@ class FourTabNavTests(DriveAppCase):
             self.assertEqual([n for n, _, on in tabs(self.text(url)) if on], [], url)
 
     def test_log_shows_the_movements_page_and_movements_still_works(self):
-        for url in ("/log", "/movements"):
+        for url in ("/log", "/log?tab=movements"):
             html = self.text(url)
             self.assertIn("<h1>Log</h1>", html, url)
-            self.assertIn("Movement log", html, url)
+            self.assertIn("Movements", html, url)
+        self.assertEqual(self.web.get("/movements").headers["Location"], "/log?tab=movements")
         self.assertIn('href="/log"', self.text("/log"))
 
     def test_every_page_title_sits_in_the_page_head(self):

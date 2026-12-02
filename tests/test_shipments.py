@@ -107,16 +107,28 @@ class ShipmentTests(DriveAppCase):
         self.assertNotIn("as they were at release", html)
 
     def test_the_shipment_list_shows_each_shipment_with_its_party_date_project_and_count(self):
-        self.assertIn("<ul></ul>", self.text("/shipments"))
+        self.assertIn("No shipments yet", self.text("/log?tab=shipments"))
         first = self.release([self.a]).headers["Location"]
         second = self.release([self.b], party="Other Studio", on="2026-11-04").headers["Location"]
-        html = self.text("/shipments")
-        self.assertIn(f'href="{first}"', html)
-        self.assertIn("Other Studio", html)
-        self.assertIn("2026-11-04", html)
-        self.assertIn("Synthetic one", html)
-        self.assertLess(html.index(first), html.index(second))
-        self.assertIn("1 Drive", html)
+        html = self.text("/log?tab=shipments")
+        head = re.search(r"<thead>.*?</thead>", html, re.DOTALL)
+        assert head is not None
+        self.assertEqual(
+            [
+                re.sub(r"<[^>]+>", "", h).strip()
+                for h in re.findall(r"<th[^>]*>.*?</th>", head.group(0))
+            ],
+            ["Shipment", "Recipient", "Project", "Drives"],
+        )
+        body = re.findall(r"<tr[^>]*data-shipment=.*?</tr>", html, re.DOTALL)
+        self.assertEqual(len(body), 2)
+        self.assertIn(f'href="{first}"', body[0])
+        self.assertIn(f'href="{second}"', body[1])
+        self.assertIn("Other Studio", body[1])
+        self.assertIn("Shipment of 4 Nov 2026", body[1])
+        self.assertIn('title="Wednesday 4 November 2026"', body[1])
+        self.assertIn("Synthetic one", body[1])
+        self.assertRegex(body[1], r'<td class="num">1</td>')
 
     def test_refusals_are_shown_on_the_form_and_release_nothing(self):
         for drives, data, reason in (
@@ -161,7 +173,7 @@ class ShipmentTests(DriveAppCase):
         )
         self.assertEqual(first.headers["Location"], second.headers["Location"])
         self.assertEqual(len(self.api.drive(self.a)["events"]), 1)
-        self.assertEqual(self.html_count("/shipments", 'href="/shipments/shipment-'), 1)
+        self.assertEqual(self.html_count("/log?tab=shipments", 'href="/shipments/shipment-'), 1)
 
     def html_count(self, url, needle):
         return self.text(url).count(needle)

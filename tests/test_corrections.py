@@ -38,7 +38,7 @@ class CorrectMovementTests(CorrectionCase):
             f"/movements/{movement}/correct", direction="IN", place="SHELF", person="Invented Clerk"
         )
         self.assertEqual(response.status_code, 303)
-        self.assertEqual(response.headers["Location"], f"/movements?drive={drive}")
+        self.assertEqual(response.headers["Location"], f"/log?tab=movements&drive={drive}")
         self.assertEqual(self.status(drive), "in custody")
         self.assertEqual(self.api.drive(drive)["drive"]["place"], "SHELF")
         log = self.movements(drive=drive)
@@ -99,12 +99,12 @@ class CorrectMovementTests(CorrectionCase):
         drive, movement = self.released_drive()
         other = self.api.add_drive(label="Synthetic untouched", serial="SYN-U")
         self.api.capture("OUT\nSYN-U\nR: Invented Courier", message=2)
-        html = self.text(f"/movements?drive={drive}")
+        html = self.text(f"/log?drive={drive}")
         self.assertIn(f'href="/movements/{movement}/correct"', html)
         self.assertIn("Synthetic master", html)
         self.assertNotIn("Synthetic untouched", html)
         self.assertIn(f'href="/movements?drive={drive}"', self.text(f"/drive/{drive}"))
-        self.assertIn("Synthetic untouched", self.text("/movements"))
+        self.assertIn("Synthetic untouched", self.text("/log"))
         self.assertNotEqual(other, drive)
 
 

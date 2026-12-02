@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import re
 import threading
 import unittest
 
@@ -86,6 +87,8 @@ class BrowserTest(DriveAppCase):
                 self.page.get_by_role("link", name="All Projects", exact=True).click()
             self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), width)
             self.page.get_by_role("link", name="Log", exact=True).click()
+            if width < 641:
+                self.page.get_by_text("Filters", exact=False).first.click()
             self.page.get_by_label("Person", exact=True).fill("Receiver")
             self.page.get_by_role("button", name="Filter", exact=True).click()
             expect(self.page.get_by_text("Synthetic missing", exact=True)).to_be_visible()
@@ -145,15 +148,18 @@ class BrowserTest(DriveAppCase):
             file.write(PHOTO)
         for width in (375, 1280):
             self.page.set_viewport_size({"width": width, "height": 900})
-            self.page.goto(self.base + f"/movements?drive={drive}")
-            self.page.get_by_role("link", name="Add a photo", exact=True).first.click()
+            self.page.goto(self.base + f"/log?drive={drive}")
+            self.page.get_by_label("More for this entry").click()
+            self.page.get_by_role("link", name="Photo", exact=True).click()
             self.page.get_by_label("Add a photo (optional)").set_input_files(path)
             self.page.get_by_role("button", name="Add photo", exact=True).click()
             expect(
                 self.page.get_by_role("button", name="Replace photo", exact=True)
             ).to_be_visible()
             self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), width)
-            self.page.goto(self.base + f"/movements?drive={drive}")
+            self.page.goto(self.base + f"/log?drive={drive}")
+            expect(self.page.locator(".photo-mark")).to_be_visible()
+            self.page.goto(self.base + f"/movements/{movement['id']}")
             thumb = self.page.locator(f'img[src="/movements/{movement["id"]}/photo"]')
             expect(thumb).to_be_visible()
             self.page.wait_for_function(
@@ -164,6 +170,69 @@ class BrowserTest(DriveAppCase):
                 self.page.goto(self.base + f"/movements/{movement['id']}")
                 self.page.get_by_role("button", name="Delete photo", exact=True).click()
             expect(self.page.get_by_role("button", name="Add photo", exact=True)).to_be_visible()
+
+    def test_the_log_row_menu_opens_with_a_click_and_closes_with_escape_or_a_click_outside(self):
+        drive = self.api.add_drive(label="Synthetic menu drive", serial="SYN-MENU")
+        self.api.capture("OUT\nSYN-MENU\nR: Invented Courier")
+        self.page.goto(self.base + f"/log?drive={drive}")
+        menu = self.page.get_by_label("More for this entry")
+        correct = self.page.get_by_role("link", name="Correct this entry", exact=True)
+        expect(correct).to_be_hidden()
+        menu.click()
+        expect(correct).to_be_visible()
+        self.page.keyboard.press("Escape")
+        expect(correct).to_be_hidden()
+        menu.click()
+        expect(correct).to_be_visible()
+        self.page.get_by_role("heading", name="Log", exact=True).click()
+        expect(correct).to_be_hidden()
+        menu.click()
+        correct.click()
+        expect(self.page).to_have_url(re.compile(r"/movements/[^/]+/correct$"))
+
+    def test_the_log_filters_fold_on_the_phone_and_stay_open_on_the_desktop(self):
+        self.page.set_viewport_size({"width": 375, "height": 800})
+        self.page.goto(self.base + "/log")
+        expect(self.page.get_by_label("Project", exact=True)).to_be_hidden()
+        self.page.get_by_text("Filters", exact=False).first.click()
+        expect(self.page.get_by_label("Project", exact=True)).to_be_visible()
+        expect(self.page.get_by_label("From date")).to_be_visible()
+        self.page.set_viewport_size({"width": 1280, "height": 900})
+        self.page.goto(self.base + "/log")
+        expect(self.page.get_by_label("Project", exact=True)).to_be_visible()
+        expect(self.page.get_by_role("button", name="Filters")).to_have_count(0)
+
+    def test_a_projects_column_header_sorts_the_table_and_the_address_says_how(self):
+        from test_projects import load_projects
+
+        load_projects(self)
+        self.page.goto(self.base + "/projects")
+        names = self.page.locator("tbody th a")
+        expect(names.first).to_have_text("Synthetic violet")
+        self.page.get_by_role("link", name="Project", exact=True).click()
+        expect(self.page).to_have_url(self.base + "/projects?sort=name&dir=asc")
+        expect(names.first).to_have_text("Synthetic text project")
+        self.page.get_by_role("link", name="Project", exact=True).click()
+        expect(self.page).to_have_url(self.base + "/projects?sort=name&dir=desc")
+        expect(names.first).to_have_text("Synthetic violet")
+        expect(self.page.locator('th[aria-sort="descending"]')).to_have_count(1)
+
+    def test_the_log_and_projects_pages_do_not_scroll_sideways_at_phone_and_desktop_width(self):
+        from test_projects import load_projects
+
+        load_projects(self)
+        for width in (375, 1280):
+            self.page.set_viewport_size({"width": width, "height": 900})
+            for path in (
+                "/log",
+                "/log?tab=shipments",
+                "/projects",
+                "/projects/view?project=Synthetic%20violet",
+            ):
+                self.page.goto(self.base + path)
+                self.assertLessEqual(
+                    self.page.evaluate("document.documentElement.scrollWidth"), width, (width, path)
+                )
 
     def test_search_and_new_drive_at_phone_and_desktop_width(self):
         drive = self.api.add_drive(

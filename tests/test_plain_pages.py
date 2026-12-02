@@ -172,6 +172,7 @@ class PlainPageCase(DriveAppCase):
             drive + "/catalog?on=2026-11-09",
             drive + f"/catalog?diff={self.snapshot}",
             "/shipments/new",
+            "/custody/receive",
             f"/shipments/{self.shipment}",
             "/outbox",
         ]

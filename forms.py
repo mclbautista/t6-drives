@@ -1,8 +1,10 @@
 """What every form screen shares: the idempotency key a form carries, and how a write's outcome is answered."""
 
+import hashlib
 import re
 import secrets
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any
 
 from flask import abort, redirect, render_template
 from t6.verbs import Done, Outcome, Refused
@@ -46,3 +48,55 @@ def finish(
 def notice(error: str, back: str, label: str = "Drive details") -> str:
     """A refusal for a form that has no page of its own to come back to."""
     return render_template("notice.html", error=error, back=back, label=label)
+
+
+# --- Scan-to-add: the Drives a form is about to act on, added by typing, scanning or pasting codes ---
+
+
+def split_codes(text: str) -> list[str]:
+    """One code per line (a paste), or several separated by commas, semicolons or tabs."""
+    return [code.strip() for code in re.split(r"[\r\n,;\t]+", text) if code.strip()]
+
+
+def bare_code(code: str) -> str:
+    """A scanned QR label holds a link ending in /qr/<code>; the code is what matters."""
+    return code.rsplit("/qr/", 1)[1].strip("/") if "/qr/" in code else code
+
+
+def match_drives(drives: Sequence[Mapping[str, Any]], code: str) -> list[Mapping[str, Any]]:
+    """The Drives a serial, QR code, ID or label names, ignoring case; the first kind of match that finds any wins.
+
+    A serial, QR code or ID names one Drive. A label can be shared, which is why this is a list.
+    """
+    needle = bare_code(code).casefold()
+    for field in ("serial", "qr_code", "id", "label"):
+        found = [d for d in drives if (d.get(field) or "").casefold() == needle]
+        if found:
+            return found[:1] if field != "label" else found
+    return []
+
+
+def scan_state(
+    form: Any, drives: Sequence[Mapping[str, Any]], listed: Sequence[str] = ()
+) -> tuple[list[str], list[str]]:
+    """The Drive IDs a scan-to-add form holds after this post, and a message for each code that matched no Drive or more than one.
+
+    The ones already added stay (minus one removed with its chip button), and every code in the scan box is added.
+    """
+    removed = form.get("remove", "")
+    chosen = [d for d in dict.fromkeys([*listed, *form.getlist("drive_id")]) if d != removed]
+    unknown: list[str] = []
+    for code in split_codes(form.get("scan", "")):
+        found = match_drives(drives, code)
+        if not found:
+            unknown.append(f"{code}: no drive with this serial")
+        elif len(found) > 1:  # adding one of them would be a guess
+            unknown.append(f"{code}: more than one drive has this label; scan the serial")
+        elif found[0]["id"] not in chosen:
+            chosen.append(found[0]["id"])
+    return chosen, unknown
+
+
+def sub_key(key: str, name: str) -> str:
+    """A distinct, repeatable idempotency key for each write made from one form: the same form is the same writes."""
+    return hashlib.sha256(f"{key}:{name}".encode()).hexdigest()[:32]

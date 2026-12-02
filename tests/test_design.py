@@ -25,6 +25,7 @@ class DesignTests(DriveAppCase):
             "/inbox",
             "/log?tab=shipments",
             "/shipments/new",
+            "/custody/receive",
             "/exceptions",
             "/outbox",
         ]:

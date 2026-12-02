@@ -58,6 +58,151 @@
     }, 150);
   });
 })();
+
+/* ---- Release and receive: scan-to-add chips and sticky defaults. Enhancement only: every form posts without it. ---- */
+function releaseAndReceive() {
+  var STORE = "drives.last-used";
+  function lookup(text) {
+    var at = text.indexOf("/qr/");
+    return (at >= 0 ? text.slice(at + 4).replace(/^\/+|\/+$/g, "") : text).trim().toLowerCase();
+  }
+  function lastUsed() {
+    try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch (e) { return {}; }
+  }
+  function keep(form) {
+    var saved = lastUsed();
+    ["person", "project"].forEach(function (name) {
+      var field = form.elements[name];
+      if (field && field.value) saved[name] = field.value;
+    });
+    try { localStorage.setItem(STORE, JSON.stringify(saved)); } catch (e) {}
+  }
+  function prefill(form, wrap) {
+    if (wrap.hasAttribute("data-posted")) return;
+    var saved = lastUsed();
+    ["person", "project"].forEach(function (name) {
+      var field = form.elements[name];
+      var hint = form.querySelector('[data-last-used="' + name + '"]');
+      if (!field || !saved[name] || (name === "person" && field.value)) return;
+      field.value = saved[name];
+      if (field.value === saved[name] && hint) hint.hidden = false;
+    });
+  }
+  function scanForm(form, wrap) {
+    var input = form.querySelector("[data-scan-input]");
+    var chips = form.querySelector("[data-chips]");
+    var errors = form.querySelector("[data-scan-errors]");
+    var none = form.querySelector("[data-chips-empty]");
+    var boxes = Array.prototype.slice.call(form.querySelectorAll('.checklist input[name="drive_id"]'));
+    function show() {
+      none.hidden = chips.children.length > 0;
+      var go = form.querySelector("[data-release]");
+      var n = chips.children.length;
+      if (go) go.textContent = n ? "Release " + n + (n === 1 ? " drive" : " drives") : "Release drives";
+    }
+    function find(text) {
+      var needle = lookup(text);
+      var fields = ["serial", "qr", "value", "label"];
+      for (var i = 0; i < fields.length; i++) {
+        var hits = boxes.filter(function (box) {
+          var value = fields[i] === "value" ? box.value : box.dataset[fields[i]];
+          return value && value.toLowerCase() === needle;
+        });
+        if (hits.length) return fields[i] === "label" ? hits : hits.slice(0, 1);
+      }
+      return [];
+    }
+    function chipFor(id) { return chips.querySelector('[data-drive="' + id + '"]'); }
+    function add(box) {
+      box.checked = true;
+      if (chipFor(box.value)) return;
+      var item = document.createElement("li");
+      item.className = "chip chip--drive";
+      item.setAttribute("data-drive", box.value);
+      var hidden = document.createElement("input");
+      hidden.type = "hidden"; hidden.name = "drive_id"; hidden.value = box.value;
+      item.appendChild(hidden);
+      if (wrap.getAttribute("data-sticky") === "receive") {
+        var name = document.createElement("input");
+        name.type = "hidden"; name.name = "label." + box.value; name.value = box.dataset.label;
+        item.appendChild(name);
+      }
+      var text = document.createElement("span");
+      text.textContent = box.dataset.label + (box.dataset.serial ? " \u00b7 " + box.dataset.serial : "");
+      var drop = document.createElement("button");
+      drop.type = "button"; drop.className = "chip-x"; drop.value = box.value;
+      drop.setAttribute("aria-label", "Remove " + box.dataset.label);
+      drop.innerHTML = "&times;";
+      item.appendChild(text); item.appendChild(drop);
+      chips.appendChild(item);
+      show();
+    }
+    function remove(id) {
+      var item = chipFor(id);
+      if (item) item.remove();
+      boxes.forEach(function (box) { if (box.value === id) box.checked = false; });
+      show();
+    }
+    function complain(text, many) {
+      var item = document.createElement("li");
+      item.className = "scan-error";
+      item.textContent = text + (many ? ": more than one drive has this label; scan the serial" : ": no drive with this serial");
+      errors.appendChild(item);
+      dismissible(item);
+    }
+    function dismissible(item) {
+      var close = document.createElement("button");
+      close.type = "button"; close.className = "chip-x"; close.setAttribute("aria-label", "Dismiss");
+      close.innerHTML = "&times;";
+      item.appendChild(close);
+    }
+    function take(text) {
+      var bad = 0;
+      text.split(/[\r\n,;\t]+/).forEach(function (code) {
+        if (!code.trim()) return;
+        var hits = find(code);
+        if (hits.length === 1) add(hits[0]); else { complain(code.trim(), hits.length > 1); bad++; }
+      });
+      return bad;
+    }
+    Array.prototype.forEach.call(errors.children, dismissible);
+    form.addEventListener("click", function (event) {
+      var target = event.target.closest ? event.target.closest("button") : null;
+      if (!target) return;
+      if (target.classList.contains("chip-x") && chips.contains(target)) {
+        event.preventDefault(); remove(target.value);
+      } else if (target.classList.contains("chip-x") && errors.contains(target)) {
+        event.preventDefault(); target.parentNode.remove(); input.focus();
+      } else if (target.name === "action" && target.value === "add") {
+        event.preventDefault(); take(input.value); input.value = ""; input.focus();
+      }
+    });
+    input.addEventListener("keydown", function (event) {
+      if (event.key !== "Enter") return;
+      event.preventDefault(); take(input.value); input.value = "";
+    });
+    input.addEventListener("paste", function (event) {
+      var pasted = (event.clipboardData || window.clipboardData).getData("text");
+      if (!/[\r\n]/.test(pasted.trim())) return;
+      event.preventDefault(); take(pasted);
+    });
+    boxes.forEach(function (box) {
+      box.addEventListener("change", function () { if (box.checked) add(box); else remove(box.value); });
+    });
+    form.addEventListener("submit", function (event) {
+      if (input.value.trim() && take(input.value)) event.preventDefault();
+      input.value = "";
+    });
+  }
+  document.querySelectorAll("[data-scan-form]").forEach(function (wrap) {
+    var form = wrap.querySelector("form");
+    scanForm(form, wrap);
+    prefill(form, wrap);
+    form.addEventListener("submit", function () { keep(form); });
+  });
+}
+releaseAndReceive();
+/* ---- end Release and receive ---- */
 </script>
 </body>
 </html>

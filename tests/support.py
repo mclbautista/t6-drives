@@ -7,6 +7,7 @@ Projects are registered in the t6 registry with a Notion page from t6's own Noti
 """
 
 import base64
+import contextlib
 import os
 import re
 import tempfile
@@ -20,7 +21,16 @@ from unittest.mock import patch
 
 from flask import Flask
 from flask.testing import FlaskClient
-from playwright.sync_api import Browser, BrowserContext, Page, Playwright, sync_playwright
+from playwright.sync_api import (
+    Browser,
+    BrowserContext,
+    Page,
+    Playwright,
+    sync_playwright,
+)
+from playwright.sync_api import (
+    Error as PlaywrightError,
+)
 from t6.client import Client
 from t6.notion.testing import FakeNotion, title
 from t6.person import People
@@ -453,9 +463,13 @@ class BrowserCase(DriveAppCase):
         result = getattr(outcome, "result", None)
         if result is None:
             return
-        failed = any(t is self for t, _ in (*result.errors, *result.failures))
+        if hasattr(result, "errors") and hasattr(result, "failures"):
+            failed = any(t is self for t, _ in (*result.errors, *result.failures))
+        else:
+            failed = bool(getattr(result, "_excinfo", None))
         if failed:
             out_dir = Path("test-artifacts")
             out_dir.mkdir(parents=True, exist_ok=True)
             safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", self.id())
-            self.page.screenshot(path=str(out_dir / f"{safe}.png"), full_page=True)
+            with contextlib.suppress(PlaywrightError, OSError):
+                self.page.screenshot(path=str(out_dir / f"{safe}.png"), full_page=True)

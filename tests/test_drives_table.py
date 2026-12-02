@@ -2,18 +2,17 @@
 
 import re
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from html import unescape
 from urllib.parse import urlencode
 
 from support import DriveAppCase
 from t6.verbs import DriveOverdueInput, DriveReleaseInput
 
-MANILA = timezone(timedelta(hours=8))
-
 
 def days_ago(days: int) -> str:
-    return (datetime.now(MANILA).date() - timedelta(days=days)).isoformat()
+    """A date `days` before today as the page counts ages (`present.relative_age` uses the UTC day)."""
+    return (datetime.now(UTC).date() - timedelta(days=days)).isoformat()
 
 
 def rows(html: str) -> list[str]:

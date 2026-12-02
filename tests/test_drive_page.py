@@ -2,7 +2,7 @@
 
 import re
 import unittest
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from support import DriveAppCase
 from t6.verbs import DriveReleaseInput, DriveRetireInput
@@ -20,7 +20,7 @@ class DrivePageCase(DriveAppCase):
 
     def released(self, **facts) -> tuple[str, str]:
         drive = self.api.add_drive(label="Synthetic master", serial="SYN-MASTER", **facts)
-        since = (date.today() - timedelta(days=30)).isoformat()
+        since = (datetime.now(UTC).date() - timedelta(days=30)).isoformat()
         self.api.receive(drive, self.project, on="2026-09-01")
         self.api.write(
             "drive_release",
@@ -152,7 +152,8 @@ class NowStripTests(DrivePageCase):
 
 
 def present_days(day: str) -> str:
-    n = (date.today() - date.fromisoformat(day)).days
+    """Days since `day` as the page counts them (from the UTC day, see `present.days_since`)."""
+    n = (datetime.now(UTC).date() - date.fromisoformat(day)).days
     return "today" if n == 0 else f"{n} day" + ("" if n == 1 else "s")
 
 

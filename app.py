@@ -74,6 +74,39 @@ LABELS = {
     "office_location": "Office location",
     "qr_code": "QR code",
 }
+OWNERSHIP_WORDS = {"t6": "T6", "unknown": "Unknown ownership"}
+FACT_LABELS = {**LABELS, "ownership": "Ownership", "needs_review": "Needs review"}
+EDIT_FACTS = (*ADD_FIELDS, "ownership", "needs_review")
+PLACE_FACTS = ("office_location", "ownership")
+
+
+def fact_text(name: str, drive: Mapping[str, Any]) -> str:
+    """A Drive fact as the person reads it; a form carries it as `was_<name>` to find later changes."""
+    value = drive.get(name)
+    if name == "needs_review":
+        return "Yes" if value else "No"
+    if name == "ownership":
+        return OWNERSHIP_WORDS.get(str(value), "Studio")
+    return "" if value is None else str(value)
+
+
+def was_facts(drive: Mapping[str, Any], names: tuple[str, ...]) -> dict[str, str]:
+    return {name: fact_text(name, drive) for name in names}
+
+
+def changed_facts(
+    form: Mapping[str, str], drive: Mapping[str, Any], names: tuple[str, ...]
+) -> list[tuple[str, str, str]]:
+    """(field, value when the form was opened, value now) for each fact changed since then."""
+    changes = []
+    for name in names:
+        before = form.get("was_" + name)
+        now = fact_text(name, drive)
+        if before is not None and before != now:
+            changes.append((FACT_LABELS.get(name, name.capitalize()), before or "—", now or "—"))
+    return changes
+
+
 PROJECT_SORTS = {
     "latest": "Latest movement",
     "az": "A to Z",
@@ -455,7 +488,15 @@ def create_app(
             session["csrf"] = secrets.token_hex(32)
         return session["csrf"]
 
-    def form_page(drive_id: str | None, values: Mapping[str, Any], error: str | None = None) -> str:
+    def form_page(
+        drive_id: str | None,
+        values: Mapping[str, Any],
+        error: str | None = None,
+        was: Mapping[str, str] | None = None,
+        changes: list[tuple[str, str, str]] | None = None,
+    ) -> str:
+        if was is None and drive_id is not None:
+            was = was_facts(values, EDIT_FACTS)
         return render_template(
             "drive_form.html",
             title="Edit Drive" if drive_id else "New Drive",
@@ -465,9 +506,14 @@ def create_app(
             version=values.get("expected_version") or values.get("version"),
             labels=LABELS,
             error=error,
+            was=was or {},
+            changes=changes,
             csrf=csrf(),
             new_key=new_key,
         )
+
+    def was_in(form: Mapping[str, str]) -> dict[str, str]:
+        return {name: form["was_" + name] for name in EDIT_FACTS if "was_" + name in form}
 
     def drive_record(drive_id: str) -> dict[str, Any]:
         return gateway.read("drive_get", DriveGetInput(drive=drive_id))["drive"]
@@ -510,7 +556,7 @@ def create_app(
         try:
             checked = facts(request.form)
         except ValueError as error:
-            return form_page(drive_id, request.form, str(error)), 400
+            return form_page(drive_id, request.form, str(error), was_in(request.form)), 400
         # A blank clears a fact, so every field is sent; `facts` only judged the form.
         values: dict[str, Any] = {name: request.form.get(name, "").strip() for name in ADD_FIELDS}
         values["ownership_known"] = checked["ownership_known"]
@@ -524,34 +570,49 @@ def create_app(
             if isinstance(outcome, Refused) and outcome.rule == "drive_changed":
                 # The form is the Drive as it is now, with its new version; what was typed is not kept.
                 error = "The Drive changed since you opened this form. It is shown again as it is now; check it and save again."
-                return form_page(drive_id, drive_record(drive_id), error)
-            return form_page(drive_id, request.form, error)
+                current = drive_record(drive_id)
+                return form_page(
+                    drive_id,
+                    current,
+                    error,
+                    changes=changed_facts(request.form, current, EDIT_FACTS),
+                )
+            return form_page(drive_id, request.form, error, was_in(request.form))
 
         return finish(outcome, lambda done: "/drive/" + drive_id, again)
 
-    @app.get("/drive/<drive_id>")
-    def detail(drive_id):
+    def drive_page(
+        drive_id: str,
+        error: str | None = None,
+        form: Mapping[str, str] | None = None,
+    ) -> str:
+        """The Drive page; after a refused save, with what changed on the Drive since the form opened."""
         found = gateway.read("drive_get", DriveGetInput(drive=drive_id))
         drive = found["drive"]
-        ownership = {"t6": "T6", "unknown": "Unknown ownership"}.get(
-            drive["ownership"], drive["owner_studio_id"]
-        )
         display = gateway.project_display
         return render_template(
             "drive.html",
             d=drive,
             assignments=found["assignments"],
-            ownership=ownership,
+            ownership=OWNERSHIP_WORDS.get(drive["ownership"], drive["owner_studio_id"]),
             fields=(*ADD_FIELDS, "qr_code"),
             labels=LABELS,
             csrf=csrf(),
             new_key=new_key,
-            history=render_template("_history.html", events=found["events"], display=display),
+            now=present.now_strip(drive, found["events"], found["assignments"], display),
+            entries=present.history_entries(found["events"], found["assignments"], display),
+            was=was_facts(drive, PLACE_FACTS),
+            error=error,
+            changes=changed_facts(form, drive, PLACE_FACTS) if form is not None else None,
             projects=gateway.projects(),
             display=display,
             roles=DRIVE_ROLES,
             places=PLACES,
         )
+
+    @app.get("/drive/<drive_id>")
+    def detail(drive_id):
+        return drive_page(drive_id)
 
     @app.post("/drive/<drive_id>/place")
     def set_place(drive_id):
@@ -570,7 +631,17 @@ def create_app(
             values["ownership_known"] = ownership == "t6"
         values["expected_version"] = request.form.get("expected_version", "").strip() or None
         outcome = gateway.submit("drive_edit", values, posted_key(request.form))
-        return finish(outcome, lambda done: back, lambda error: notice(error, back))
+
+        def again(error: str) -> str:
+            if isinstance(outcome, Refused) and outcome.rule == "drive_changed":
+                return drive_page(
+                    drive_id,
+                    "The Drive changed while you were looking at it. Nothing was saved.",
+                    request.form,
+                )
+            return notice(error, back)
+
+        return finish(outcome, lambda done: back, again)
 
     @app.post("/drive/<drive_id>/assignments")
     def add_assignment(drive_id):

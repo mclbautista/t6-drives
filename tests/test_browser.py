@@ -206,7 +206,7 @@ class BrowserTest(DriveAppCase):
         expect(page.get_by_text("Unknown ownership", exact=True)).to_be_visible()
         drive_id = page.url.rsplit("/", 1)[-1]
         self.assertRegex(drive_id, r"^t6d_[0-9a-f]{32}$")
-        page.get_by_role("link", name="Drives", exact=True).click()
+        page.get_by_label("Main").get_by_role("link", name="Drives", exact=True).click()
         page.get_by_label("Search", exact=True).fill("browser candidate")
         page.get_by_role("button", name="Find", exact=True).click()
         expect(page.get_by_text("Serial to check: BROWSER CANDIDATE")).to_be_visible()
@@ -218,7 +218,7 @@ class BrowserTest(DriveAppCase):
             0
         )
         page.goto(f"{self.base}/drive/{drive_id}")
-        page.get_by_role("link", name="Edit", exact=True).click()
+        page.get_by_role("link", name="Edit", exact=True).first.click()
         page.get_by_label("Label", exact=True).fill("synthetic corrected label")
         page.get_by_role("button", name="Save", exact=True).click()
         expect(
@@ -227,14 +227,15 @@ class BrowserTest(DriveAppCase):
         page.get_by_role("button", name="Confirm serial").click()
         expect(page.get_by_text("BROWSER CANDIDATE", exact=True)).to_be_visible()
         expect(page.get_by_role("button", name="Confirm serial")).to_have_count(0)
+        page.get_by_text("Add", exact=True).click()
         page.get_by_label("Project", exact=False).first.select_option(project)
         page.get_by_label("Project use label", exact=True).fill("synthetic master")
         page.get_by_label("Start date", exact=True).fill("2026-11-01")
         page.get_by_role("button", name="Add Project use", exact=True).click()
-        expect(page.get_by_text("Label: synthetic master", exact=False)).to_be_visible()
+        expect(page.get_by_text("Project use started")).to_be_visible()
         page.get_by_label("End date", exact=True).first.fill("2026-11-05")
-        page.get_by_role("button", name="End Project use", exact=True).click()
-        expect(page.get_by_text("End: 2026-11-05", exact=False)).to_be_visible()
+        page.get_by_role("button", name="End", exact=True).click()
+        expect(page.get_by_text("Project use ended")).to_be_visible()
         page.goto(f"{self.base}/drive/{drive_id}/custody")
         for kind, status in (("received", "in custody"), ("retired", "retired")):
             page.get_by_label("Kind", exact=True).select_option(kind)
@@ -242,9 +243,9 @@ class BrowserTest(DriveAppCase):
             page.get_by_role("button", name="Record movement").click()
             expect(page.get_by_text("Custody status: " + status, exact=True)).to_be_visible()
             if kind == "received":
-                page.get_by_role("link", name="Retire", exact=True).click()
-        expect(page.locator("li[data-event-number]")).to_have_count(2)
-        page.get_by_role("link", name="Drives", exact=True).click()
+                page.get_by_role("link", name="Retire…", exact=True).click()
+        expect(page.locator("#history li")).to_have_count(4)
+        page.get_by_label("Main").get_by_role("link", name="Drives", exact=True).click()
         page.get_by_text("More filters", exact=True).click()
         page.get_by_label("Status", exact=True).select_option("retired")
         page.get_by_role("button", name="Find", exact=True).click()
@@ -258,8 +259,9 @@ class BrowserTest(DriveAppCase):
         page.get_by_label("Office location", exact=True).fill("Office A / Shelf 1")
         expect(page.get_by_label("QR code", exact=True)).to_have_count(0)
         page.get_by_role("button", name="Save", exact=True).click()
-        expect(page.get_by_text("Office A / Shelf 1", exact=True)).to_be_visible()
+        expect(page.get_by_text("Office A / Shelf 1", exact=True).first).to_be_visible()
         drive_id = page.url.rsplit("/", 1)[-1]
+        page.get_by_label("More actions").click()
         page.get_by_role("button", name="Add QR", exact=True).click()
         expect(page.locator(".qr-picture svg")).to_be_visible()
         page.goto(self.base + "/qr/" + drive_id)  # what scanning the printed label opens
@@ -271,6 +273,7 @@ class BrowserTest(DriveAppCase):
         expect(page.get_by_role("link", name="Synthetic shelf drive", exact=True)).to_be_visible()
 
         page.goto(f"{self.base}/drive/{drive_id}")
+        page.get_by_label("More actions").click()
         page.get_by_role("link", name="Contents", exact=True).click()
         expect(page.get_by_text("No scans yet")).to_be_visible()
         for when, entries in (
@@ -324,11 +327,34 @@ class BrowserTest(DriveAppCase):
         self.assertTrue(page.evaluate("window.printed"))
         page.goto(self.base + "/shipments")
         expect(page.get_by_text("Invented Studio", exact=False)).to_be_visible()
-        page.get_by_role("link", name="Drives", exact=True).click()
+        page.get_by_label("Main").get_by_role("link", name="Drives", exact=True).click()
         page.get_by_text("More filters", exact=True).click()
         page.get_by_label("Status", exact=True).select_option("released")
         page.get_by_role("button", name="Find", exact=True).click()
         expect(page.get_by_role("link", name="synthetic first", exact=True)).to_be_visible()
+
+    def test_the_drive_page_menu_disclosures_and_retire_flow_at_phone_and_desktop_width(self):
+        project = self.api.project("Synthetic page project")
+        drive = self.api.add_drive(
+            label="Synthetic page master " + "x" * 80, serial="SYN-PAGE-" + "7" * 60
+        )
+        self.api.receive(drive, project, on="2026-11-02")
+        page = self.page
+        for width in (375, 1280):
+            page.set_viewport_size({"width": width, "height": 900})
+            page.goto(self.base + f"/drive/{drive}")
+            expect(page.get_by_role("link", name="Release", exact=True)).to_be_visible()
+            page.get_by_label("More actions").click()
+            for name in ("Contents", "Recycle", "Movements"):
+                expect(page.get_by_role("link", name=name, exact=True)).to_be_visible()
+            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width)
+            page.keyboard.press("Escape")
+            expect(page.get_by_role("link", name="Contents", exact=True)).not_to_be_visible()
+            page.get_by_text("Change place or ownership").click()
+            page.get_by_text("Add", exact=True).click()
+            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width)
+        page.get_by_role("link", name="Retire…", exact=True).click()
+        expect(page.get_by_role("heading", name="Retire Drive", exact=True)).to_be_visible()
 
     def test_inbox_exceptions_corrections_and_place_at_phone_and_desktop_width(self):
         project = self.api.project("Synthetic exceptions project")
@@ -376,6 +402,7 @@ class BrowserTest(DriveAppCase):
         expect(page.get_by_role("status")).to_contain_text("Approved")
         expect(page.locator(".empty-title")).to_have_text("Nothing to approve.")
         page.goto(self.base + f"/drive/{drive}")
+        page.get_by_text("Change place or ownership").click()
         page.get_by_label("Place", exact=True).select_option("SHELF")
         page.get_by_role("button", name="Save place and ownership").click()
         page.goto(self.base + "/?q=SYN-EXC")

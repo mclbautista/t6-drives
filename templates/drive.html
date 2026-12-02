@@ -1,49 +1,62 @@
 {% extends "base.html" %}
-{% from "_macros.html" import status_badge, review_chip %}
 {% block title %}{{ d.label or 'Drive without a label' }}{% endblock %}
 {% block content %}
+{% set tones = {'green': 'ok', 'amber': 'warn', 'grey': 'muted', 'outline': 'neutral'} %}
+<p class="crumb"><a href="/drives">Drives</a> /</p>
 <div class="page-head">
-<div class="title-block">
+<div class="drive-title">
 <h1>{{ d.label or 'Drive without a label' }}</h1>
-<p class="drive-sub">{% if d.serial %}<span class="serial"><span class="vh">Serial: </span>{{ d.serial }}</span>{% else %}<span class="muted">No serial</span>{% endif %}{% for a in assignments if a.open %} · <span>{{ display(a.project) }}</span>{% else %} · <span class="muted">No open Project use</span>{% endfor %}</p>
-<details class="ids"><summary>Details</summary><p>Drive ID: <span class="mono">{{ d.id }}</span></p></details>
-<div class="badges">{{ status_badge(d.status) }}{% if d.needs_review %}{{ review_chip() }}{% endif %}</div>
+{% if d.serial %}<button type="button" class="copy serial" data-copy="{{ d.serial }}" title="Copy serial"><span class="vh">Serial: </span>{{ d.serial }}</button>{% else %}<span class="muted">No serial</span>{% endif %}
+{% if d.needs_review %}<span class="chip chip--review">Needs review</span>{% endif %}
 </div>
-<div class="actions"><a class="btn" href="/movements?drive={{ d.id|urlencode }}">Movements</a><a class="btn" href="/drive/{{ d.id }}/catalog">Contents</a>{% if d.qr_code or d.ownership == 't6' %}<a class="btn" href="/drive/{{ d.id }}/qr">QR label</a>{% else %}<form method="post" action="/drive/{{ d.id }}/qr">{% include "_hidden.html" %}<button class="btn">Add QR</button></form>{% endif %}<a class="btn" href="/drive/{{ d.id }}/edit">Edit</a><a class="btn" href="/drive/{{ d.id }}/recycle">{{ words.RECYCLE }}</a><a class="btn btn--danger" href="/drive/{{ d.id }}/retire">Retire</a></div>
+<div class="drive-actions">
+{% if d.status == 'in custody' %}<a class="btn btn--primary" href="/shipments/new?drive={{ d.id|urlencode }}">Release</a>
+{% elif d.status == 'released' %}<a class="btn btn--primary" href="/drive/{{ d.id }}/custody?kind=returned">Receive back</a>
+{% elif d.status != 'retired' %}<a class="btn btn--primary" href="/drive/{{ d.id }}/custody">Record custody</a>{% endif %}
+<a class="btn" href="/drive/{{ d.id }}/edit">Edit</a>
+<details class="more"><summary class="btn" aria-label="More actions"><span aria-hidden="true">⋯</span></summary>
+<div class="menu"><a href="/drive/{{ d.id }}/catalog">Contents</a>{% if d.qr_code or d.ownership == 't6' %}<a href="/drive/{{ d.id }}/qr">QR label</a>{% else %}<form method="post" action="/drive/{{ d.id }}/qr">{% include "_hidden.html" %}<button>Add QR</button></form>{% endif %}<a href="/drive/{{ d.id }}/recycle">{{ words.RECYCLE }}</a><a href="/movements?drive={{ d.id|urlencode }}">Movements</a></div></details>
 </div>
-<div class="cols">
+</div>
+{% if error %}<div class="banner"><p role="alert">{{ error|plain }}</p></div>{% endif %}
+{% include "_conflict.html" %}
+<dl class="now">
+<div><dt>Status</dt><dd><span class="badge badge--{{ tones[d.status|status_tone] }}"><span class="vh">Custody status: {{ d.status }}</span><span aria-hidden="true">{{ d.status|status_label }}</span></span></dd></div>
+{% for label, value in now %}<div><dt>{{ label }}</dt><dd{% if value in ('—', 'No open Project use') %} class="muted"{% endif %}>{{ value }}</dd></div>{% endfor %}
+</dl>
+<div class="drive-cols">
+<section id="history" class="card"><h2>History <a class="small" href="/movements?drive={{ d.id|urlencode }}">Full log</a></h2>
+{% if entries %}<ol class="history">{% for e in entries %}<li class="tl tl--{{ e.tone }}"><span class="when"{% if e.full_when %} title="{{ e.full_when }}"{% endif %}>{{ e.when }}</span><strong>{{ e.title }}</strong>{% if e.detail %}<br><span class="muted small">{{ e.detail }}</span>{% endif %}{% if e.shipment_id %}<br><a class="small" href="/shipments/{{ e.shipment_id }}">Shipment{% if e.date %} of {{ e.when }}{% endif %}</a>{% endif %}</li>{% endfor %}</ol>
+{% else %}<p class="empty-note">No history yet. A Drive with no movements has unknown custody status.</p>{% endif %}</section>
 <div class="stack">
-<section class="card">
-<h2>Facts</h2>
-<dl class="facts">{% for name in fields %}{% if d.get(name) is not none and (name != 'qr_code' or not words.looks_like_id(d.qr_code)) %}<div><dt>{{ labels.get(name, name|capitalize) }}</dt><dd{% if name == 'serial' %} class="mono"{% elif name == 'suspected_serial' %} class="mono suspected"{% endif %}>{{ d[name] }}</dd></div>{% endif %}{% endfor %}<div><dt>Ownership</dt><dd>{{ ownership }}</dd></div><div><dt>Needs review</dt><dd>{{ 'Yes' if d.needs_review else 'No' }}</dd></div></dl>
+<section id="details" class="card"><h2>Details <a class="small" href="/drive/{{ d.id }}/edit">Edit</a></h2>
+<dl class="facts">
+<div><dt>Serial</dt><dd{% if d.serial %} class="mono"{% endif %}>{{ d.serial or '—' }}</dd></div>
+{% if d.suspected_serial %}<div><dt>Serial to check</dt><dd class="mono suspected">{{ d.suspected_serial }}</dd></div>{% endif %}
+<div><dt>Ownership</dt><dd>{{ ownership }}</dd></div>
+<div><dt>Place</dt><dd>{{ d.office_location or '—' }}</dd></div>
+<div><dt>Review</dt><dd>{{ 'Needs review' if d.needs_review else 'Not flagged' }}</dd></div>
+{% for name in fields if name not in ('label', 'serial', 'suspected_serial', 'office_location', 'owner_studio_id') and d.get(name) is not none and (name != 'qr_code' or not words.looks_like_id(d.qr_code)) %}<div><dt>{{ labels.get(name, name|capitalize) }}</dt><dd>{{ d[name] }}</dd></div>{% endfor %}
+</dl>
 {% if d.suspected_serial %}<div class="card-foot"><p class="muted small">The serial to check is uncertain until you confirm it.</p><form method="post" action="/drive/{{ d.id }}/promote">{% include "_hidden.html" %}<button class="btn">{{ words.CONFIRM_SERIAL }}</button></form></div>{% endif %}
-</section>
-<section class="card">
-<h2>Place and ownership</h2>
+<details class="disclosure"><summary>Change place or ownership</summary>
 <form method="post" action="/drive/{{ d.id }}/place">
-{% include "_hidden.html" %}<input type="hidden" name="expected_version" value="{{ d.version }}">
+{% include "_hidden.html" %}<input type="hidden" name="expected_version" value="{{ d.version }}">{% for name, value in was.items() %}<input type="hidden" name="was_{{ name }}" value="{{ value }}">{% endfor %}
 <div class="fields">
 <div class="field"><label for="p-place">Place</label><select id="p-place" name="place"><option value=""{% if not d.office_location %} selected{% endif %}>No place</option>{% for place in places %}<option value="{{ place }}"{% if d.office_location == place %} selected{% endif %}>{{ place }}</option>{% endfor %}{% if d.office_location and d.office_location not in places %}<option value="keep" selected>Keep: {{ d.office_location }}</option>{% endif %}</select></div>
 {% if d.ownership in ('t6', 'unknown') %}<div class="field"><label for="p-ownership">Ownership</label><select id="p-ownership" name="ownership"><option value="t6"{% if d.ownership == 't6' %} selected{% endif %}>T6 owns this Drive</option><option value="unknown"{% if d.ownership == 'unknown' %} selected{% endif %}>Ownership not recorded</option></select></div>{% endif %}
 </div>
 <div class="form-actions"><button class="btn btn--primary">Save place and ownership</button></div>
-</form>
+</form></details>
+<details class="ids"><summary>Details</summary><p>Drive ID: <span class="mono">{{ d.id }}</span></p></details>
 </section>
-</div>
-<div class="stack">{{ history|safe }}</div>
-</div>
-<section class="assign">
-<h2>{{ words.PROJECT_USE }} history</h2>
-<p class="muted">Project use is which Project a Drive is used for, not where the Drive is.</p>
-{% if assignments %}<ul class="assignments">{% for a in assignments %}<li data-assignment-id="{{ a.number }}" class="{{ 'is-open' if a.open else 'is-ended' }}">
-<div class="a-main"><strong class="a-project">{{ display(a.project) }}</strong>{% if text_only(a.project) %}<span class="muted" title="Name from the sheet, not linked to a registered Project">(name only)</span>{% endif %}<span class="meta">Label: {{ a.label or 'Unknown' }}</span><span class="meta">Role: {{ a.role or 'Unknown' }}</span></div>
-<div class="a-dates"><span class="meta">Start: {{ a.start or 'Unknown' }}</span><span class="meta">End: {{ a.end or 'Open' }}</span></div>
-{% if a.remarks %}<p class="a-remarks">{{ a.remarks }}</p>{% endif %}
-{% if a.open %}<form class="inline" method="post" action="/drive/{{ d.id }}/assignments/{{ a.number }}/end">{% include "_hidden.html" %}<label for="end-{{ a.number }}">End date</label><input id="end-{{ a.number }}" name="end" type="date" required><button class="btn">End Project use</button></form>{% endif %}
-</li>{% endfor %}</ul>
-{% else %}<div class="card empty"><p class="empty-title">No Project use yet.</p><p class="muted">Add one below to record which Project is using this Drive.</p></div>{% endif %}
-<div class="form-card form-card--inset">
-<h3>Add Project use</h3>
+<section id="project-use" class="card"><h2>{{ words.PROJECT_USE }}</h2>
+{% set open_uses = assignments|selectattr('open')|list %}
+{% if open_uses %}<ul class="uses">{% for a in open_uses %}<li data-assignment-id="{{ a.number }}"><div><strong>{{ display(a.project) }}</strong>{% if text_only(a.project) %} <span class="muted" title="Name from the sheet, not linked to a registered Project">(name only)</span>{% endif %}<br><span class="muted small">{{ a.role or 'No role' }}{% if a.label %} · {{ a.label }}{% endif %} · open since {{ a.start|human_date if a.start else 'a date not recorded' }}</span>{% if a.remarks %}<br><span class="small">{{ a.remarks }}</span>{% endif %}</div>
+<form class="inline" method="post" action="/drive/{{ d.id }}/assignments/{{ a.number }}/end">{% include "_hidden.html" %}<label class="vh" for="end-{{ a.number }}">End date</label><input id="end-{{ a.number }}" name="end" type="date" title="End date; leave blank for today"><button class="btn btn--sm">End</button></form></li>{% endfor %}</ul>
+{% else %}<p class="muted">No open Project use.</p>{% endif %}
+<details class="disclosure"><summary class="btn btn--sm">Add</summary>
+<p class="muted small">Project use is which Project a Drive is used for, not where the Drive is.</p>
 <form method="post" action="/drive/{{ d.id }}/assignments">
 {% include "_hidden.html" %}
 <div class="fields">
@@ -55,7 +68,32 @@
 <div class="field field--wide"><label for="a-remarks">Remarks</label><input id="a-remarks" name="remarks"></div>
 </div>
 <div class="form-actions"><button class="btn btn--primary">Add Project use</button></div>
-</form>
-</div>
+</form></details>
 </section>
+</div>
+</div>
+{% if d.status != 'retired' %}<div class="danger"><div><strong>Retire this Drive</strong><br><span class="muted small">Ends its life in the record. The history stays.</span></div><a class="btn btn--danger" href="/drive/{{ d.id }}/retire">Retire…</a></div>{% endif %}
+<script>
+(function () {
+  document.addEventListener("click", function (event) {
+    var copy = event.target.closest && event.target.closest("[data-copy]");
+    if (copy) {
+      var text = copy.getAttribute("data-copy");
+      var done = function () {
+        copy.setAttribute("data-copied", "true");
+        setTimeout(function () { copy.removeAttribute("data-copied"); }, 1500);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, function () {});
+      }
+    }
+    document.querySelectorAll("details.more[open]").forEach(function (menu) {
+      if (!menu.contains(event.target)) menu.removeAttribute("open");
+    });
+  });
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") document.querySelectorAll("details.more[open]").forEach(function (m) { m.removeAttribute("open"); });
+  });
+})();
+</script>
 {% endblock %}

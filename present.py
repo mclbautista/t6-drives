@@ -129,3 +129,130 @@ def status_tone(status: Any) -> str:
 def is_text_only(ref: Mapping[str, Any] | None) -> bool:
     """True for a Project that is only text from the sheet, not linked to a registered Project."""
     return ref is not None and ref["page_id"] is None and ref["text"] is not None
+
+
+# The Drive page: the "now" strip and the merged history.
+
+CUSTODY_TONES = {"received": "ok", "returned": "ok", "released": "warn", "retired": "muted"}
+CUSTODY_WORDS = {
+    "received": "Received",
+    "returned": "Received back",
+    "released": "Released",
+    "retired": "Retired",
+}
+
+
+def days_since(value: Any, now: datetime | None = None) -> str | None:
+    """`30 days`, `1 day` or `today`; None when the value is no date or lies in the future."""
+    parsed = _parse(value)
+    if parsed is None:
+        return None
+    current = now or datetime.now(UTC)
+    days = (current.date() - parsed[0].date()).days
+    if days < 0:
+        return None
+    return "today" if days == 0 else f"{days} day" + ("" if days == 1 else "s")
+
+
+def since_text(value: Any, now: datetime | None = None) -> str:
+    """`1 Nov 2026 · 30 days`; a dash when the date is unknown."""
+    age = days_since(value, now)
+    if age is None:
+        return human_date(value)
+    return f"{human_date(value)} · {age}"
+
+
+def _shown(ref: Mapping[str, Any] | None, display: Any) -> str | None:
+    """A Project as text, or None when the movement or use names none."""
+    if ref is None or (ref["page_id"] is None and ref["text"] is None):
+        return None
+    return str(display(ref))
+
+
+def history_entries(
+    events: list[Mapping[str, Any]], assignments: list[Mapping[str, Any]], display: Any
+) -> list[dict[str, Any]]:
+    """Custody movements and Project use starts and ends as one list, newest first, undated last.
+
+    Entries with the same date keep the later record first. IDs and the unknown-value placeholders of the
+    raw record are left out; an unknown date shows as a dash.
+    """
+    entries: list[dict[str, Any]] = []
+    for event in events:
+        kind = str(event["kind"])
+        title = CUSTODY_WORDS.get(kind, kind.capitalize())
+        party = event.get("party")
+        party_name = party["ref"]["text"] if party and party["ref"]["text"] else None
+        if party_name:
+            title += f" to {party_name}" if kind == "released" else f" from {party_name}"
+        details = [_shown(event.get("project"), display), event.get("reason")]
+        entries.append(
+            {
+                "date": event["on"] if _parse(event["on"]) else None,
+                "tone": CUSTODY_TONES.get(kind, "neutral"),
+                "title": title,
+                "detail": " · ".join(str(d) for d in details if d),
+                "shipment_id": event.get("shipment_id"),
+            }
+        )
+    for use in assignments:
+        project = _shown(use["project"], display)
+        what = " · ".join(
+            part
+            for part in (
+                project,
+                f"as {use['role']}" if use.get("role") else None,
+                use.get("label"),
+                use.get("remarks"),
+            )
+            if part
+        )
+        for key, title in (("start", "Project use started"), ("end", "Project use ended")):
+            if key == "end" and use.get("end") is None:
+                continue
+            entries.append(
+                {
+                    "date": use.get(key) if _parse(use.get(key)) else None,
+                    "tone": "neutral",
+                    "title": title,
+                    "detail": what,
+                    "shipment_id": None,
+                }
+            )
+    newest_first = list(reversed(entries))
+    dated = sorted((e for e in newest_first if e["date"]), key=lambda e: e["date"], reverse=True)
+    undated = [e for e in newest_first if not e["date"]]
+    shown = dated + undated
+    for entry in shown:
+        entry["when"] = human_date(entry["date"]) if entry["date"] else MISSING
+        entry["full_when"] = full_date(entry["date"]) if entry["date"] else ""
+    return shown
+
+
+def now_strip(
+    drive: Mapping[str, Any],
+    events: list[Mapping[str, Any]],
+    assignments: list[Mapping[str, Any]],
+    display: Any,
+    now: datetime | None = None,
+) -> list[tuple[str, str]]:
+    """The (label, value) pairs of the strip under the Drive title; a missing value is a dash."""
+    status = str(drive["status"])
+    holder = drive.get("holder")
+    if status == "in custody":
+        where = ("At", str(drive["place"]) if drive.get("place") else MISSING)
+    elif status == "released":
+        where = ("With", str(holder) if holder else MISSING)
+    else:
+        where = ("At", MISSING)
+    last = events[-1] if events else None
+    since = since_text(last["on"], now) if last and last["on"] else MISSING
+    open_uses = [
+        _shown(a["project"], display) or "Unknown Project" for a in assignments if a["open"]
+    ]
+    return [
+        where,
+        ("Since", since),
+        ("Project", ", ".join(open_uses) if open_uses else "No open Project use"),
+        ("Place", str(drive["place"]) if drive.get("place") else MISSING),
+    ]

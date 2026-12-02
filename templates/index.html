@@ -1,18 +1,18 @@
 {% extends "base.html" %}
 {% from "_macros.html" import status_badge, review_chip %}
-{% block title %}Search{% endblock %}
+{% block title %}Drives{% endblock %}
 {% macro href(over) -%}
 {%- set pairs = dict(request.args.to_dict(), **over).items()|selectattr("1")|list -%}
-/{% if pairs %}?{% for k, v in pairs %}{{ k|urlencode }}={{ v|urlencode }}{% if not loop.last %}&amp;{% endif %}{% endfor %}{% endif %}
+/drives{% if pairs %}?{% for k, v in pairs %}{{ k|urlencode }}={{ v|urlencode }}{% if not loop.last %}&amp;{% endif %}{% endfor %}{% endif %}
 {%- endmacro %}
 {% block content %}
 {% set current = request.args.get("status", "") %}
 {% set reviewing = request.args.get("review", "") %}
 <div class="page-head">
-<h1>Search</h1>
+<h1>Drives</h1>
 <div class="actions"><a class="btn" href="/new">New Drive</a></div>
 </div>
-<form class="card search">
+<form class="card search" action="/drives">
 <div class="field"><label for="f-q">Search</label><input id="f-q" name="q" value="{{ q }}"></div>
 <details><summary>More filters</summary><div class="filters">
 <div class="field"><label for="f-serial">Exact serial</label><input id="f-serial" name="serial" value="{{ request.args.get('serial', '') }}"></div>
@@ -54,7 +54,7 @@
 <div class="card empty">
 <p class="empty-title">{% if filtered %}No Drives match these filters.{% else %}No Drives yet.{% endif %}</p>
 <p class="muted">{% if filtered %}Try fewer filters, or clear them to see every Drive.{% else %}Drives you add are listed here with their custody status and Project use.{% endif %}</p>
-{% if filtered %}<a class="btn" href="/">Clear filters</a>{% else %}<a class="btn btn--primary" href="/new">Add the first Drive</a>{% endif %}
+{% if filtered %}<a class="btn" href="/drives">Clear filters</a>{% else %}<a class="btn btn--primary" href="/new">Add the first Drive</a>{% endif %}
 </div>
 {% endif %}
 {% endblock %}

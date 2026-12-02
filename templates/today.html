@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Today{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Today</h1></div>
+<p class="lead">What needs a person right now.</p>
+<ul class="stack today">
+<li class="card" data-today="approvals"><a href="/inbox">{{ approvals }} waiting for approval</a></li>
+<li class="card" data-today="fixes"><a href="/exceptions">{{ fixes }} to fix</a></li>
+<li class="card" data-today="overdue"><a href="/exceptions#g-overdue">{{ overdue }} overdue</a></li>
+</ul>
+{% endblock %}

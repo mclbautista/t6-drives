@@ -85,13 +85,30 @@ class BrowserTest(DriveAppCase):
                 )
                 self.page.get_by_role("link", name="All Projects", exact=True).click()
             self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), width)
-            self.page.get_by_role("link", name="Movements", exact=True).click()
+            self.page.get_by_role("link", name="Log", exact=True).click()
             self.page.get_by_label("Person", exact=True).fill("Receiver")
             self.page.get_by_role("button", name="Filter", exact=True).click()
             expect(self.page.get_by_text("Synthetic missing", exact=True)).to_be_visible()
             expect(self.page.get_by_text("Unmatched", exact=True)).to_be_visible()
             expect(self.page.get_by_text("Synthetic master", exact=True)).to_have_count(0)
             self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), width)
+
+    def test_the_four_tabs_stay_on_one_row_without_page_overflow_at_phone_and_desktop_width(self):
+        drive = self.api.add_drive(label="Synthetic shell drive")
+        self.api.waiting_capture("IN\nSynthetic waiting case")
+        for width in (375, 1280):
+            self.page.set_viewport_size({"width": width, "height": 900})
+            for path in ("/", "/drives", "/projects", "/log", f"/drive/{drive}"):
+                self.page.goto(self.base + path)
+                tops = self.page.evaluate(
+                    "[...document.querySelectorAll('nav[aria-label=Main] a')]"
+                    ".map(a => Math.round(a.getBoundingClientRect().top))"
+                )
+                self.assertEqual(len(tops), 4, (width, path))
+                self.assertEqual(len(set(tops)), 1, (width, path, tops))
+                self.assertLessEqual(
+                    self.page.evaluate("document.documentElement.scrollWidth"), width, (width, path)
+                )
 
     def test_the_self_hosted_font_and_icon_load_without_overflow_at_phone_and_desktop_width(self):
         requested: list[str] = []
@@ -156,7 +173,7 @@ class BrowserTest(DriveAppCase):
         )
         for width in (375, 1280):
             self.page.set_viewport_size({"width": width, "height": 900})
-            self.page.goto(self.base + "/")
+            self.page.goto(self.base + "/drives")
             expect(self.page.locator("main input:visible")).to_have_count(1)
             self.page.get_by_label("Search", exact=True).fill("phone master")
             self.page.get_by_role("button", name="Find", exact=True).click()
@@ -165,7 +182,7 @@ class BrowserTest(DriveAppCase):
                     "link", name="Synthetic phone master " + "x" * 100, exact=True
                 )
             ).to_be_visible()
-            for path in ("/", "/new", f"/drive/{drive}", f"/drive/{drive}/retire"):
+            for path in ("/", "/drives", "/new", f"/drive/{drive}", f"/drive/{drive}/retire"):
                 self.page.goto(self.base + path)
                 self.assertLessEqual(
                     self.page.evaluate("document.documentElement.scrollWidth"), width, path
@@ -178,7 +195,7 @@ class BrowserTest(DriveAppCase):
     def test_create_search_edit_promote_assign_and_record_custody(self):
         project = self.api.project("Synthetic show")
         page = self.page
-        page.goto(self.base + "/")
+        page.goto(self.base + "/drives")
         page.get_by_role("link", name="New Drive").click()
         page.get_by_role("button", name="Continue", exact=True).click()
         expect(page.get_by_label("Ownership", exact=True)).to_have_value("unknown")
@@ -189,7 +206,7 @@ class BrowserTest(DriveAppCase):
         expect(page.get_by_text("Unknown ownership", exact=True)).to_be_visible()
         drive_id = page.url.rsplit("/", 1)[-1]
         self.assertRegex(drive_id, r"^t6d_[0-9a-f]{32}$")
-        page.get_by_role("link", name="Search", exact=True).click()
+        page.get_by_role("link", name="Drives", exact=True).click()
         page.get_by_label("Search", exact=True).fill("browser candidate")
         page.get_by_role("button", name="Find", exact=True).click()
         expect(page.get_by_text("Serial to check: BROWSER CANDIDATE")).to_be_visible()
@@ -227,7 +244,7 @@ class BrowserTest(DriveAppCase):
             if kind == "received":
                 page.get_by_role("link", name="Retire", exact=True).click()
         expect(page.locator("li[data-event-number]")).to_have_count(2)
-        page.get_by_role("link", name="Search", exact=True).click()
+        page.get_by_role("link", name="Drives", exact=True).click()
         page.get_by_text("More filters", exact=True).click()
         page.get_by_label("Status", exact=True).select_option("retired")
         page.get_by_role("button", name="Find", exact=True).click()
@@ -247,7 +264,7 @@ class BrowserTest(DriveAppCase):
         expect(page.locator(".qr-picture svg")).to_be_visible()
         page.goto(self.base + "/qr/" + drive_id)  # what scanning the printed label opens
         self.assertTrue(page.url.endswith("/drive/" + drive_id))
-        page.goto(self.base + "/")
+        page.goto(self.base + "/drives")
         page.get_by_text("More filters", exact=True).click()
         page.get_by_label("Office location", exact=True).fill("shelf 1")
         page.get_by_role("button", name="Find", exact=True).click()
@@ -307,7 +324,7 @@ class BrowserTest(DriveAppCase):
         self.assertTrue(page.evaluate("window.printed"))
         page.goto(self.base + "/shipments")
         expect(page.get_by_text("Invented Studio", exact=False)).to_be_visible()
-        page.get_by_role("link", name="Search", exact=True).click()
+        page.get_by_role("link", name="Drives", exact=True).click()
         page.get_by_text("More filters", exact=True).click()
         page.get_by_label("Status", exact=True).select_option("released")
         page.get_by_role("button", name="Find", exact=True).click()
@@ -353,7 +370,7 @@ class BrowserTest(DriveAppCase):
         page.get_by_label("Project", exact=True).select_option(project)
         page.get_by_role("button", name="Set Project", exact=True).click()
         expect(page.locator('[data-group="projects"] .empty-title')).to_have_text("Nothing to do.")
-        page.get_by_role("link", name="Inbox", exact=True).click()
+        page.goto(self.base + "/inbox")
         page.get_by_label("Drive label or serial").fill("SYN-SPARE")
         page.get_by_role("button", name="Type it", exact=True).click()
         expect(page.get_by_role("status")).to_contain_text("Approved")
@@ -375,12 +392,13 @@ class BrowserTest(DriveAppCase):
         expect(page.get_by_role("status")).to_contain_text("queued")
         page.get_by_role("link", name="Waiting to send").click()
         expect(page.get_by_text("Waiting: New Drive", exact=False)).to_be_visible()
-        page.goto(self.base + "/")
+        page.goto(self.base + "/drives")
         expect(page.get_by_role("alert")).to_contain_text("unavailable")
         self.api.start()
-        page.goto(self.base + "/")
+        page.goto(self.base + "/drives")
         expect(page.get_by_text("synthetic queued drive", exact=False)).to_be_visible()
-        page.get_by_role("link", name="Waiting to send").click()
+        expect(page.get_by_role("link", name="Waiting to send")).to_have_count(0)
+        page.goto(self.base + "/outbox")
         expect(page.get_by_text("Nothing is waiting")).to_be_visible()
         self.assertEqual(len(self.api.drives()), 1)
 

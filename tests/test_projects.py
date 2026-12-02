@@ -93,8 +93,8 @@ class ProjectTests(DriveAppCase):
             for name in ("total", "in_house", "released"):
                 self.assertIn(f'data-count="{name}">{item[name]}</span>', row.group(1))
         self.assertNotIn("Synthetic empty project", html)
-        self.assertIn('href="/projects"', self.text("/"))
-        self.assertIn("Practice: records are wiped", html)
+        self.assertIn('href="/projects"', self.text("/drives"))
+        self.assertIn('<span class="tag">PRACTICE</span>', html)
 
     def test_movements_filters_and_unmatched_rows(self):
         load_projects(self)

@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlencode
 
-from flask import Flask, Response, abort, redirect, render_template, request, session
+from flask import Flask, Response, abort, g, redirect, render_template, request, session
 from t6.client import Client
 from t6.verbs import (
     ContactFindInput,
@@ -204,15 +204,52 @@ def create_app(
                 pass  # An unavailable API cannot supply the practice flag.
         return {"practice": gateway.practice.get()}
 
+    def pending() -> dict[str, int]:
+        """What waits for a person, counted once per request: approvals, things to fix, overdue."""
+        if "pending" not in g:
+            reads = gateway.read
+            approvals = len(reads("drive_inbox", DriveInboxInput())["items"])
+            movements = reads("movement_list", MovementListInput(needs_project=True))["movements"]
+            rows = reads("drive_exceptions", DriveExceptionsInput())["exceptions"]
+            overdue = len(reads("drive_overdue", DriveOverdueInput())["overdue"])
+            g.pending = {
+                "approvals": approvals,
+                "fixes": len(movements) + len(rows),
+                "overdue": overdue,
+            }
+        return g.pending
+
+    @app.context_processor
+    def shell_counts():
+        """The Today badge (left out when the API cannot answer) and the Waiting to send indicator."""
+        try:
+            today_count = sum(pending().values())
+        except (ApiUnavailable, ApiRefused):
+            today_count = 0
+        entries = gateway.outbox.entries()
+        failed = any(e["state"] == "failed" for e in entries)
+        return {
+            "today_count": today_count,
+            "waiting_count": len(entries),
+            "waiting_state": "failed" if failed else "queued" if entries else None,
+        }
+
     @app.get("/health")
     def health():
         # Process/startup readiness only: it never calls the API.
         return "", 204
 
     PAGE_SIZE = 50
+    DRIVE_FILTERS = ("q", "serial", "status", "project", "review", "office_location", "page")
 
     @app.get("/")
-    def index():
+    def today():
+        if any(request.args.get(name) is not None for name in DRIVE_FILTERS):
+            return redirect("/drives?" + request.query_string.decode("latin-1"), code=302)
+        return render_template("today.html", **pending())
+
+    @app.get("/drives")
+    def drives_list():
         q = request.args.get("q", "").strip()
         status = request.args.get("status", "")
         project = request.args.get("project", "")
@@ -377,6 +414,7 @@ def create_app(
             person_name=person_name,
         )
 
+    @app.get("/log")
     @app.get("/movements")
     def movements_page():
         filters: dict[str, Any] = {

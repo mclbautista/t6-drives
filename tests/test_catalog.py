@@ -110,11 +110,11 @@ class ShelfFactTests(DriveAppCase):
         b = self.api.add_drive(label="B", office_location="Office B / Shelf 9")
         self.assertEqual(self.shown("?office_location=office+a"), [a])
         self.assertEqual(self.shown("?q=qr-1"), [a])
-        self.assertIn("Office B / Shelf 9", self.text("/"))
+        self.assertIn("Office B / Shelf 9", self.text("/drives"))
         self.assertEqual(sorted(self.shown("")), sorted([a, b]))
 
     def shown(self, query: str) -> list[str]:
-        html = self.text("/" + query)
+        html = self.text("/drives" + query)
         return [d["id"] for d in self.api.drives() if f'href="/drive/{d["id"]}"' in html]
 
 

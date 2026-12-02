@@ -110,7 +110,7 @@ class CorrectMovementTests(CorrectionCase):
 
 class PlaceAndOwnershipTests(CorrectionCase):
     def search_line(self, drive: str) -> str:
-        html = self.text("/")
+        html = self.text("/drives")
         found = re.search(
             r"<li>\s*<div class=\"c-name\"><a class=\"c-id\" href=\"/drive/"
             + drive

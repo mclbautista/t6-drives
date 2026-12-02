@@ -19,21 +19,19 @@
 <body>
 {% set path = request.path %}
 <a class="skip" href="#main">Skip to content</a>
-<header class="site">
+<header class="site{% if practice %} practice{% endif %}">
 <div class="wrap bar">
-<a class="brand" href="/"><img src="/static/img/t6-mark.png" alt="" width="26" height="26">Drives</a>
+<a class="brand" href="/"><img src="/static/img/t6-mark.png" alt="" width="26" height="26">DRIVES</a>{% if practice %}<span class="tag">PRACTICE</span>{% endif %}
 <nav aria-label="Main">
-<a href="/inbox"{% if path == "/inbox" %} aria-current="page"{% endif %}>Inbox</a>
-<a href="/"{% if path == "/" or path == "/new" or path.startswith("/drive/") %} aria-current="page"{% endif %}>Search</a>
+<a href="/"{% if path == "/" %} aria-current="page"{% endif %}>Today{% if today_count %}<span class="count-badge" role="img" aria-label="{{ today_count }} to do">{{ today_count }}</span>{% endif %}</a>
+<a href="/drives"{% if path == "/drives" or path == "/new" or path.startswith("/drive/") %} aria-current="page"{% endif %}>Drives</a>
 <a href="/projects"{% if path.startswith("/projects") %} aria-current="page"{% endif %}>Projects</a>
-<a href="/movements"{% if path.startswith("/movements") %} aria-current="page"{% endif %}>Movements</a>
-<a href="/exceptions"{% if path == "/exceptions" %} aria-current="page"{% endif %}>Exceptions</a>
-<a href="/outbox"{% if path == "/outbox" %} aria-current="page"{% endif %}>{{ words.WAITING_TO_SEND }}</a>
+<a href="/log"{% if path == "/log" or path.startswith("/movements") %} aria-current="page"{% endif %}>Log</a>
 </nav>
+{% if waiting_state %}<a class="waiting waiting--{{ waiting_state }}" href="/outbox"><span aria-hidden="true">&#x27F3; </span>{{ words.WAITING_TO_SEND }}: {{ waiting_count }}</a>{% endif %}
 </div>
 </header>
 <main id="main" class="wrap" tabindex="-1">
-{% if practice %}<p class="practice">Practice: records are wiped at the next reload</p>{% endif %}
 {% block content %}{% endblock %}
 </main>
 <script>

@@ -143,14 +143,16 @@ class PlainPageCase(DriveAppCase):
         drive = f"/drive/{self.drive}"
         return [
             "/",
-            "/?q=plain",
-            "/?status=released",
+            "/drives",
+            "/drives?q=plain",
+            "/drives?status=released",
             "/new",
             "/projects",
             "/projects?q=syn&out=1&kind=name_only&sort=total",
             f"/projects/view?project={self.project}",
             "/projects/view?project=Synthetic%20text%20project",
             "/movements",
+            "/log",
             f"/movements?drive={self.moved}",
             f"/movements/{self.movement}/correct",
             f"/movements/{self.movement}",
@@ -208,7 +210,7 @@ class EveryPageIsPlainTests(PlainPageCase):
             )
         hidden = self.fields("/new")
         self.api.mode = "down"
-        pages.append(self.web.get("/"))
+        pages.append(self.web.get("/drives"))
         pages.append(self.web.post("/new", data={**hidden, "label": "Queued synthetic"}))
         pages.append(self.web.get("/outbox"))  # an entry waits, with its values
         self.api.mode = "up"
@@ -222,7 +224,7 @@ class EveryPageIsPlainTests(PlainPageCase):
         self.assertEqual(found, [])
 
     def test_ids_stay_in_links_and_the_page_still_works(self):
-        html = self.text("/")
+        html = self.text("/drives")
         self.assertIn(f'href="/drive/{self.drive}"', html)
         self.assertIn(f'value="{self.project}"', self.text(f"/drive/{self.drive}"))
         self.assertIn(f'href="/movements/{self.movement}/correct"', self.text("/movements"))
@@ -241,14 +243,14 @@ class DriveLabelTests(PlainPageCase):
         self.assertIn("<title>Synthetic plain master", page)
 
     def test_search_lists_the_label_with_serial_and_project_and_no_id_column(self):
-        text = visible(self.text("/"))
+        text = visible(self.text("/drives"))
         self.assertNotIn("ID Label", text)
         self.assertIn("Synthetic plain master", text)
         self.assertIn("Synthetic Plain Show", text)
 
     def test_project_drop_downs_show_names_only(self):
         for url in (
-            "/",
+            "/drives",
             f"/drive/{self.drive}",
             f"/movements/{self.movement}/correct",
             "/exceptions",
@@ -288,9 +290,9 @@ class GlossaryTests(PlainPageCase):
             self.assertIn(word, drive)
         self.assertIn("Retire", drive)
         self.assertIn(glossary.WAITING_TO_SEND, visible(self.text("/outbox")))
-        nav = re.search(r'<nav aria-label="Main">(.*?)</nav>', self.text("/"), re.DOTALL)
+        nav = re.search(r'<nav aria-label="Main">(.*?)</nav>', self.text("/drives"), re.DOTALL)
         assert nav is not None
-        self.assertIn(f">{glossary.WAITING_TO_SEND}</a>", nav.group(1))
+        self.assertIn(">Log</a>", nav.group(1))
         self.assertNotIn(">Outbox</a>", nav.group(1))
 
     def test_the_glossary_holds_the_plain_words(self):

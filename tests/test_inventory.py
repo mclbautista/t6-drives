@@ -33,13 +33,13 @@ class InventoryTests(DriveAppCase):
         return one, two, a, b, c
 
     def shown(self, query=""):
-        html = self.text("/" + query)
+        html = self.text("/drives" + query)
         return [d for d in self.ids if f'href="/drive/{d}"' in html]
 
     def test_every_drive_is_listed_with_its_custody_status_and_uncertain_serial_marked(self):
         _, _, a, b, c = self.seed()
         self.ids = [a, b, c]
-        html = self.text("/")
+        html = self.text("/drives")
         self.assertEqual(self.shown(), [a, b, c])
         self.assertIn("Custody status: in custody", html)
         self.assertIn("Custody status: released", html)
@@ -70,7 +70,7 @@ class InventoryTests(DriveAppCase):
         self.api.assign(a, two, "A2", "backup")
         self.api.legacy_assignment(c, "SYN")
         self.api.requests.clear()
-        html = self.text("/")
+        html = self.text("/drives")
         rows = {d: html[html.index(f'href="/drive/{d}"') :].split("</li>")[0] for d in (a, b, c)}
         for shown in ("Synthetic one", "A1", "master", "Synthetic two", "A2", "backup"):
             self.assertIn(shown, rows[a])
@@ -85,23 +85,26 @@ class InventoryTests(DriveAppCase):
         from t6.verbs import DriveUnassignInput
 
         self.api.write("drive_unassign", DriveUnassignInput, drive=a, assignment=1)
-        self.assertIn("Open Project use: none", self.text("/"))
+        self.assertIn("Open Project use: none", self.text("/drives"))
 
     def test_project_filter_offers_the_registered_projects_from_the_api(self):
         one, two, *_ = self.seed()
-        html = self.text("/")
+        html = self.text("/drives")
         self.assertIn(f'value="{one}"', html)
         self.assertIn("Synthetic one", html)
         self.assertIn(f'value="{two}"', html)
 
     def test_inventory_links_to_every_other_screen(self):
-        html = self.text("/")
-        for link in ("/new", "/projects", "/movements", "/exceptions", "/outbox"):
+        html = self.text("/drives")
+        for link in ("/", "/new", "/projects", "/log"):
             self.assertIn(f'href="{link}"', html)
+        today = self.text("/")
+        for link in ("/inbox", "/exceptions"):
+            self.assertIn(f'href="{link}"', today)
 
     def test_names_from_the_api_are_escaped(self):
         self.api.add_drive(label="<script>alert(1)</script>")
-        html = self.text("/")
+        html = self.text("/drives")
         self.assertNotIn("<script>alert", html)
         self.assertIn("&lt;script&gt;", html)
 
@@ -113,44 +116,44 @@ class InventoryTests(DriveAppCase):
             )
             for i in range(105)
         ]
-        page1 = self.text("/")
+        page1 = self.text("/drives")
         self.assertIn("Showing 1&ndash;50 of 105 Drives", page1)
         self.assertNotIn("matching filters", page1)
         self.assertIn("Page 1 of 3", page1)
-        self.assertIn('href="/?page=2"', page1)
+        self.assertIn('href="/drives?page=2"', page1)
         self.assertEqual(len(self.shown()), 50)
         self.assertEqual(self.shown(), self.ids[:50])
 
-        page2 = self.text("/?page=2")
+        page2 = self.text("/drives?page=2")
         self.assertIn("Showing 51&ndash;100 of 105 Drives", page2)
         self.assertNotIn("matching filters", page2)
         self.assertIn("Page 2 of 3", page2)
-        self.assertIn('href="/"', page2)
-        self.assertIn('href="/?page=3"', page2)
+        self.assertIn('href="/drives"', page2)
+        self.assertIn('href="/drives?page=3"', page2)
         self.assertEqual(self.shown("?page=2"), self.ids[50:100])
-        self.assertIn('href="/?review=yes"', page2)
+        self.assertIn('href="/drives?review=yes"', page2)
         self.assertNotIn("page=2&amp;review=yes", page2)
 
-        last = self.text("/?page=999")
+        last = self.text("/drives?page=999")
         self.assertIn("Showing 101&ndash;105 of 105 Drives", last)
         self.assertIn("Page 3 of 3", last)
         self.assertEqual(self.shown("?page=3"), self.ids[100:])
 
-        invalid = self.text("/?page=notanumber")
+        invalid = self.text("/drives?page=notanumber")
         self.assertIn("Page 1 of 3", invalid)
 
-        filtered = self.text("/?review=yes&page=2")
+        filtered = self.text("/drives?review=yes&page=2")
         self.assertIn("Showing 51&ndash;53 of 53 Drives matching filters", filtered)
         self.assertIn("Page 2 of 2", filtered)
-        self.assertIn('href="/?review=yes"', filtered)
+        self.assertIn('href="/drives?review=yes"', filtered)
 
     def test_project_list_is_cached_across_inventory_requests(self):
         project = self.api.project("Synthetic cached")
         drive = self.api.add_drive(label="Cached Drive")
         self.api.assign(drive, project, "A1", "master")
         self.api.requests.clear()
-        first = self.text("/")
-        second = self.text("/")
+        first = self.text("/drives")
+        second = self.text("/drives")
         self.assertIn("Synthetic cached", first)
         self.assertIn("Synthetic cached", second)
         self.assertEqual(self.api.requests.count("/v1/project/list"), 1)
@@ -171,8 +174,8 @@ class InventoryTests(DriveAppCase):
             return original(request)
 
         with patch.object(self.api, "api", side_effect=capture):
-            self.text("/")
-            self.text("/?page=2")
+            self.text("/drives")
+            self.text("/drives?page=2")
         self.assertEqual(seen, [{"limit": 50, "offset": 0}, {"limit": 50, "offset": 50}])
 
     def test_inventory_pages_locally_when_the_api_ignores_limit_and_offset(self):
@@ -202,7 +205,7 @@ class InventoryTests(DriveAppCase):
         with patch.object(self.api, "api", side_effect=old_api):
             first = self.shown()
             second = self.shown("?page=2")
-            clamped = self.text("/?page=999")
+            clamped = self.text("/drives?page=999")
         self.assertEqual(first, self.ids[:50])
         self.assertEqual(second, self.ids[50:])
         self.assertIn("Page 2 of", clamped)

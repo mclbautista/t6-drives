@@ -2,18 +2,17 @@
 
 import re
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from html import unescape
 from urllib.parse import urlencode
 
 from support import DriveAppCase
 from t6.verbs import DriveOverdueInput, DriveReleaseInput
 
-MANILA = timezone(timedelta(hours=8))
-
 
 def days_ago(days: int) -> str:
-    return (datetime.now(MANILA).date() - timedelta(days=days)).isoformat()
+    """A date `days` before today as the page counts ages (`present.relative_age` uses the UTC day)."""
+    return (datetime.now(UTC).date() - timedelta(days=days)).isoformat()
 
 
 def rows(html: str) -> list[str]:
@@ -289,6 +288,33 @@ class PagingTests(TableCase):
         ]
         by_id = {d["id"]: d["label"] for d in self.api.drives()}
         self.assertEqual([by_id[i] for i in page1 + page2], labels)
+
+    def test_the_api_sorts_filters_and_pages_every_view(self):
+        """No view reads every Drive: the sorted and out-too-long views ask t6 for one page."""
+        import json
+        from unittest.mock import patch
+
+        self.seed()
+        original = self.api.api
+        asked: list[dict] = []
+
+        def recording(request):
+            if request.path == "/v1/drive/list":
+                asked.append(json.loads(request.body or b"{}"))
+            return original(request)
+
+        for query, expected in (
+            ("?sort=since&dir=desc", {"sort": "since", "dir": "desc", "offset": 0}),
+            ("?status=released&overdue=1", {"overdue": True, "status": "released", "offset": 0}),
+        ):
+            asked.clear()
+            with patch.object(self.api, "api", side_effect=recording):
+                self.web.get("/drives" + query)
+            lists = [a for a in asked if a.get("limit") != 1]  # not the practice-flag read
+            self.assertTrue(lists, query)
+            for body in lists:
+                self.assertEqual(body.get("limit"), 50, query)
+                self.assertEqual({k: body.get(k) for k in expected}, expected, query)
 
 
 class NoScriptSearchTests(TableCase):

@@ -747,6 +747,200 @@ class BrowserTest(DriveAppCase):
         self.assertLess(abs(since["y"] - project["y"]), 12)
         self.assertLess(box(row)["height"], 90)
 
+    def keys(self, text, gap_ms, enter=True):
+        """Dispatch `text` to the page one key at a time, `gap_ms` apart, then Enter."""
+        self.page.evaluate(
+            """async ([text, gap, enter]) => {
+              const wait = ms => new Promise(r => setTimeout(r, ms));
+              const send = key => document.body.dispatchEvent(
+                new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+              for (const ch of text) { send(ch); if (gap) await wait(gap); }
+              if (enter) send("Enter");
+            }""",
+            [text, gap_ms, enter],
+        )
+
+    def test_command_bar_opens_with_ctrl_or_cmd_k_and_closes_with_escape(self):
+        self.seed_table()
+        page = self.page
+        page.goto(self.base + "/projects")
+        self.assertEqual(page.get_by_role("dialog").count(), 0)
+        page.keyboard.press("Control+k")
+        dialog = page.get_by_role("dialog")
+        expect(dialog).to_be_visible()
+        expect(dialog.get_by_role("combobox")).to_be_focused()
+        for action in ("Release drives", "Record custody", "New drive", "Reload from sheet"):
+            expect(dialog.get_by_role("option", name=action)).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(dialog).to_have_count(0)
+        page.keyboard.press("Meta+k")
+        expect(page.get_by_role("dialog")).to_be_visible()
+
+    def test_command_bar_filters_drives_projects_and_actions_in_groups(self):
+        self.seed_table()
+        page = self.page
+        page.goto(self.base + "/log")
+        page.keyboard.press("Control+k")
+        dialog = page.get_by_role("dialog")
+        dialog.get_by_role("combobox").fill("synth")
+        expect(dialog.get_by_role("option", name="Synthetic alpha")).to_be_visible()
+        expect(dialog.get_by_role("option", name="Synthetic table project")).to_be_visible()
+        expect(dialog.get_by_role("option", name="Release drives")).to_have_count(0)
+        for group in ("Drives", "Projects"):
+            expect(dialog.get_by_role("group", name=group)).to_be_visible()
+        dialog.get_by_role("combobox").fill("release")
+        expect(dialog.get_by_role("group", name="Actions")).to_be_visible()
+        expect(dialog.get_by_role("option", name="Release drives")).to_be_visible()
+        expect(dialog.get_by_role("option", name="Synthetic alpha")).to_have_count(0)
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 1280)
+
+    def test_command_bar_arrows_and_enter_open_the_chosen_result(self):
+        _, beta = self.seed_table()
+        page = self.page
+        page.goto(self.base + "/projects")
+        page.keyboard.press("Control+k")
+        dialog = page.get_by_role("dialog")
+        dialog.get_by_role("combobox").fill("synthetic")
+        first = dialog.get_by_role("option").first
+        expect(first).to_have_attribute("aria-selected", "true")
+        expect(dialog.get_by_role("option", name="Synthetic beta")).to_be_visible()
+        page.keyboard.press("ArrowDown")
+        expect(first).to_have_attribute("aria-selected", "false")
+        expect(dialog.get_by_role("option", name="Synthetic beta")).to_have_attribute(
+            "aria-selected", "true"
+        )
+        page.keyboard.press("ArrowUp")
+        expect(first).to_have_attribute("aria-selected", "true")
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("Enter")
+        expect(page).to_have_url(f"{self.base}/drive/{beta}")
+        page.keyboard.press("Control+k")
+        page.get_by_role("dialog").get_by_role("combobox").fill("record cust")
+        page.keyboard.press("Enter")
+        expect(page).to_have_url(self.base + "/custody/receive")
+
+    def test_command_bar_actions_reach_their_pages(self):
+        self.seed_table()
+        page = self.page
+        for name, path in (
+            ("Release drives", "/shipments/new"),
+            ("New drive", "/new"),
+            ("Reload from sheet", "/exceptions/reload"),
+        ):
+            page.goto(self.base + "/")
+            page.keyboard.press("Control+k")
+            page.get_by_role("dialog").get_by_role("option", name=name).click()
+            expect(page).to_have_url(self.base + path)
+
+    def test_a_fast_burst_ending_in_enter_opens_the_scanned_drive(self):
+        alpha, beta = self.seed_table()
+        page = self.page
+        page.goto(self.base + "/projects")
+        self.keys("SYN-BETA", 5)
+        expect(page).to_have_url(f"{self.base}/drive/{beta}")
+        page.goto(self.base + "/log")
+        self.keys(f"{self.base}/qr/{alpha}", 5)
+        expect(page).to_have_url(f"{self.base}/drive/{alpha}")
+
+    def test_a_scan_with_no_matching_drive_says_so_and_stays(self):
+        self.seed_table()
+        page = self.page
+        page.goto(self.base + "/projects")
+        self.keys("SYN-NOPE", 5)
+        expect(page.get_by_role("status")).to_contain_text("No Drive with SYN-NOPE")
+        self.assertTrue(page.url.endswith("/projects"))
+
+    def test_slow_typing_or_typing_in_a_field_is_not_a_scan(self):
+        _, beta = self.seed_table()
+        page = self.page
+        page.goto(self.base + "/projects")
+        self.keys("SYN-BETA", 90)
+        page.wait_for_timeout(400)
+        self.assertTrue(page.url.endswith("/projects"))
+        page.goto(self.base + "/drives")
+        search = page.get_by_label("Search", exact=True)
+        expect(search).to_be_focused()
+        page.keyboard.type("SYN-ALPH")
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(300)
+        self.assertNotIn(f"/drive/{beta}", page.url)
+
+    def test_the_phone_scan_button_falls_back_to_the_drives_search_box(self):
+        self.seed_table()
+        page = self.page
+        page.add_init_script("delete window.BarcodeDetector")
+        page.set_viewport_size({"width": 375, "height": 800})
+        page.goto(self.base + "/projects")
+        scan = page.get_by_role("button", name="Scan", exact=True)
+        expect(scan).to_be_visible()
+        scan.click()
+        expect(page).to_have_url(re.compile(r"/drives$"))
+        expect(page.get_by_label("Search", exact=True)).to_be_focused()
+        page.get_by_label("Search", exact=True).evaluate("e => e.blur()")
+        page.get_by_role("button", name="Scan", exact=True).click()
+        expect(page.get_by_label("Search", exact=True)).to_be_focused()
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 375)
+        page.set_viewport_size({"width": 1280, "height": 800})
+        expect(page.get_by_role("button", name="Scan", exact=True)).to_be_hidden()
+
+    def test_the_phone_scan_falls_back_when_the_camera_is_refused(self):
+        self.seed_table()
+        page = self.page
+        page.add_init_script(
+            "window.BarcodeDetector = class { async detect() { return []; } };"
+            "navigator.mediaDevices.getUserMedia = () => Promise.reject(new Error('denied'));"
+        )
+        page.set_viewport_size({"width": 375, "height": 800})
+        page.goto(self.base + "/drives")
+        page.get_by_label("Search", exact=True).evaluate("e => e.blur()")
+        page.get_by_role("button", name="Scan", exact=True).click()
+        expect(page.get_by_label("Search", exact=True)).to_be_focused()
+
+    def test_the_phone_scan_opens_the_drive_the_camera_reads(self):
+        _, beta = self.seed_table()
+        page = self.page
+        page.add_init_script(
+            """window.BarcodeDetector = class { async detect() { return [{ rawValue: "SYN-BETA" }]; } };
+            navigator.mediaDevices.getUserMedia = async () => {
+              const c = document.createElement("canvas"); c.width = 32; c.height = 32;
+              c.getContext("2d").fillRect(0, 0, 32, 32);
+              return c.captureStream(5);
+            };"""
+        )
+        page.set_viewport_size({"width": 375, "height": 800})
+        page.goto(self.base + "/projects")
+        page.get_by_role("button", name="Scan", exact=True).click()
+        expect(page).to_have_url(f"{self.base}/drive/{beta}")
+
+    def test_hovering_a_drive_row_prefetches_its_page(self):
+        alpha, _ = self.seed_table()
+        page = self.page
+        page.goto(self.base + "/drives")
+        self.assertEqual(page.locator('link[rel="prefetch"]').count(), 0)
+        page.locator(".drives-table tbody tr").filter(has_text="Synthetic alpha").hover()
+        expect(page.locator(f'link[rel="prefetch"][href="/drive/{alpha}"]')).to_have_count(1)
+        page.locator(".drives-table tbody tr").filter(has_text="Synthetic alpha").hover()
+        expect(page.locator('link[rel="prefetch"]')).to_have_count(1)
+
+    def test_without_javascript_the_header_search_jumps_to_the_drives_list(self):
+        self.seed_table()
+        browser = self.page.context.browser
+        assert browser is not None
+        context = browser.new_context(
+            java_script_enabled=False, viewport={"width": 375, "height": 800}
+        )
+        self.addCleanup(context.close)
+        plain = context.new_page()
+        plain.goto(self.base + "/projects")
+        search = plain.get_by_label("Find a Drive")
+        expect(search).to_be_visible()
+        expect(plain.get_by_role("button", name="Scan", exact=True)).to_be_hidden()
+        search.fill("alph")
+        search.press("Enter")
+        expect(plain).to_have_url(self.base + "/drives?q=alph")
+        expect(plain.get_by_role("link", name="Synthetic alpha", exact=True)).to_be_visible()
+        self.assertLessEqual(plain.evaluate("document.documentElement.scrollWidth"), 375)
+
     def test_a_write_made_while_the_api_is_down_is_queued_and_lands_once_after_recovery(self):
         page = self.page
         page.goto(self.base + "/new")

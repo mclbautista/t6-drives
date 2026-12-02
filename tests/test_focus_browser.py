@@ -98,3 +98,19 @@ class FocusBrowserTest(DriveAppCase):
             ],
             None,
         )
+
+    def test_the_status_line_and_undo_stay_in_view_after_the_jump_at_phone_width(self):
+        self.api.waiting_capture("IN\nSynthetic first case", message=1)
+        for n in range(2, 8):
+            self.api.waiting_capture(f"IN\nSynthetic case {n}", message=n)
+        page = self.page
+        page.set_viewport_size({"width": 375, "height": 700})
+        page.goto(self.base + "/")
+        ids = page.eval_on_selector_all("[data-capture]", "rows => rows.map(r => r.id)")
+        page.locator(f"#{ids[0]}").get_by_role("button", name="Not a drive", exact=True).click()
+        status = page.get_by_role("status")
+        expect(status).to_contain_text("Marked as not a drive")
+        page.evaluate("window.scrollTo(0, 400)")
+        top = status.evaluate("e => e.getBoundingClientRect().top")
+        self.assertGreaterEqual(top, 0)
+        self.assertLess(top, 100)

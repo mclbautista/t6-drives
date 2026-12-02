@@ -200,7 +200,7 @@ class ExceptionsTests(DriveAppCase):
         ):
             self.assertIn(shown, html)
         self.assertNotIn("<b>raw", html)
-        self.assertNotIn("<form", html)
+        self.assertNotIn("<form", html.split("</header>", 1)[1])
 
 
 if __name__ == "__main__":

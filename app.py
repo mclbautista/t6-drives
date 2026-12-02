@@ -10,9 +10,9 @@ import secrets
 from collections.abc import Mapping
 from datetime import UTC, date, datetime
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
-from flask import Flask, Response, abort, g, redirect, render_template, request, session
+from flask import Flask, Response, abort, g, jsonify, redirect, render_template, request, session
 from t6.client import Client
 from t6.verbs import (
     ContactFindInput,
@@ -432,6 +432,8 @@ def create_app(
         sort = sort if sort in DRIVE_SORTS else ""
         direction = "desc" if request.args.get("dir") == "desc" else "asc"
         overdue = request.args.get("overdue") == "1"
+        if wants_json():
+            return command_bar_drives(q)
         if q:
             target = exact_scan(q)
             if target:
@@ -512,6 +514,43 @@ def create_app(
             display=gateway.project_display,
         )
 
+    def wants_json() -> bool:
+        """True only when the caller asks for JSON ahead of HTML; a browser page load never does."""
+        return request.accept_mimetypes.best_match(["text/html", "application/json"]) == (
+            "application/json"
+        )
+
+    COMMAND_BAR_LIMIT = 8
+
+    def command_bar_drives(q: str) -> Response:
+        """The few Drives the command bar shows for `q`, in plain words, and the exact scan if any."""
+        target = exact_scan(q) if q else None
+        listed = gateway.read("drive_list", DriveListInput(q=q or None, limit=COMMAND_BAR_LIMIT))
+        found = listed["drives"]
+        shown = []
+        for d in found[:COMMAND_BAR_LIMIT]:
+            names = []
+            for a in d.get("open_assignments") or []:
+                name = plain_project(gateway.project_display(a["project"]))
+                if name not in names:
+                    names.append(name)
+            shown.append(
+                {
+                    "label": d["label"] or "No label",
+                    "serial": d["serial"] or "",
+                    "status": present.status_label(d["status"]),
+                    "project": ", ".join(names),
+                    "url": "/drive/" + str(d["id"]),
+                }
+            )
+        return jsonify(
+            {
+                "drives": shown,
+                "total": listed.get("total", len(found)),
+                "exact": "/drive/" + target if target else None,
+            }
+        )
+
     def exact_scan(text: str) -> str | None:
         """The one Drive whose accepted serial or QR code is exactly what was typed or scanned."""
         for key in ("serial", "qr_code"):
@@ -580,6 +619,19 @@ def create_app(
             rows.sort(key=lambda r: r["plain"].casefold(), reverse=descending)
         else:
             rows.sort(key=lambda r: r[PROJECT_COLUMNS[sort][0]], reverse=descending)
+        if wants_json():
+            return jsonify(
+                {
+                    "projects": [
+                        {
+                            "name": r["name"],
+                            "out": r["released"],
+                            "url": "/projects/view?project=" + quote(str(r["key"]), safe=""),
+                        }
+                        for r in rows[:COMMAND_BAR_LIMIT]
+                    ]
+                }
+            )
         state = {"q": q, "kind": kind, "out": "1" if out else ""}
 
         def header(column: str) -> dict[str, str]:

@@ -34,7 +34,8 @@ class LogTabTests(LogCase):
         self.assertIn('<a href="/log?tab=shipments" aria-current="page">Shipments</a>', html)
         self.assertIn(">Release drives</a>", html)
         self.assertIn(">Record custody</a>", html)
-        self.assertNotIn('name="q"', html)  # the movement filters belong to the other tab
+        # the movement filters belong to the other tab (the header's Drive search is not one)
+        self.assertNotIn('name="q"', html.split("</header>", 1)[1])
         self.assertIn(
             '<a href="/log?tab=movements" aria-current="page">', self.text("/log?tab=bogus")
         )

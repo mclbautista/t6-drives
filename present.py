@@ -175,7 +175,7 @@ def history_entries(
     """Custody movements and Project use starts and ends as one list, newest first, undated last.
 
     Entries with the same date keep the later record first. IDs and the unknown-value placeholders of the
-    raw record are left out; an unknown date shows as `No date`.
+    raw record are left out; an unknown date shows as a dash.
     """
     entries: list[dict[str, Any]] = []
     for event in events:
@@ -224,7 +224,7 @@ def history_entries(
     undated = [e for e in newest_first if not e["date"]]
     shown = dated + undated
     for entry in shown:
-        entry["when"] = human_date(entry["date"]) if entry["date"] else "No date"
+        entry["when"] = human_date(entry["date"]) if entry["date"] else MISSING
         entry["full_when"] = full_date(entry["date"]) if entry["date"] else ""
     return shown
 
@@ -240,7 +240,7 @@ def now_strip(
     status = str(drive["status"])
     holder = drive.get("holder")
     if status == "in custody":
-        where = ("At", "T6 office")
+        where = ("At", str(drive["place"]) if drive.get("place") else MISSING)
     elif status == "released":
         where = ("With", str(holder) if holder else MISSING)
     else:

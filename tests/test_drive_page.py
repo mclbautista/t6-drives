@@ -124,14 +124,24 @@ class NowStripTests(DrivePageCase):
         self.assertEqual(strip["Place"], "SHELF")
 
     def test_a_drive_in_custody_shows_where_it_is_and_no_project_when_none_is_open(self):
-        drive = self.api.add_drive(label="Synthetic in")
+        drive = self.api.add_drive(label="Synthetic in", office_location="CABINET")
         self.api.receive(drive, self.project, on="2026-11-02")
         strip = self.strip(drive)
         self.assertIn("In custody", strip["Status"])
-        self.assertIn("At", strip)
+        self.assertEqual(strip["At"], "CABINET")
         self.assertEqual(strip["Since"], "2 Nov 2026 · " + present_days("2026-11-02"))
         self.assertEqual(strip["Project"], "No open Project use")
-        self.assertEqual(strip["Place"], "—")
+        self.assertEqual(strip["Place"], "CABINET")
+        bare = self.api.add_drive(label="Synthetic bare")
+        self.api.receive(bare, self.project, on="2026-11-02")
+        self.assertEqual((self.strip(bare)["At"], self.strip(bare)["Place"]), ("—", "—"))
+
+    def test_the_details_card_and_the_conflict_table_name_a_studio_owner_alike(self):
+        from app import ownership_text
+
+        record = {"ownership": "studio", "owner_studio_id": "studio-1"}
+        self.assertEqual(ownership_text(record), "studio-1")
+        self.assertEqual(ownership_text({"ownership": "studio", "owner_studio_id": None}), "Studio")
 
     def test_a_drive_with_no_movements_shows_unknown_and_dashes(self):
         drive = self.api.add_drive(label="Synthetic unknown")
@@ -188,7 +198,7 @@ class HistoryTests(DrivePageCase):
             "Business date",
         ):
             self.assertNotIn(noise, text)
-        self.assertLess(text.index("1 Jan 2024"), text.index("No date"))
+        self.assertLess(text.index("1 Jan 2024"), text.index("—"))
         self.assertIn("Shipment of 1 Jan 2024", text)
         self.assertNotIn("Synthetic undated", text)
 

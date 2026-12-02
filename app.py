@@ -80,13 +80,20 @@ EDIT_FACTS = (*ADD_FIELDS, "ownership", "needs_review")
 PLACE_FACTS = ("office_location", "ownership")
 
 
+def ownership_text(drive: Mapping[str, Any]) -> str:
+    """Who owns the Drive in words; the one place that decides, for the Details card and the diff."""
+    return OWNERSHIP_WORDS.get(
+        str(drive.get("ownership")), drive.get("owner_studio_id") or "Studio"
+    )
+
+
 def fact_text(name: str, drive: Mapping[str, Any]) -> str:
     """A Drive fact as the person reads it; a form carries it as `was_<name>` to find later changes."""
     value = drive.get(name)
     if name == "needs_review":
         return "Yes" if value else "No"
     if name == "ownership":
-        return OWNERSHIP_WORDS.get(str(value), "Studio")
+        return ownership_text(drive)
     return "" if value is None else str(value)
 
 
@@ -594,7 +601,7 @@ def create_app(
             "drive.html",
             d=drive,
             assignments=found["assignments"],
-            ownership=OWNERSHIP_WORDS.get(drive["ownership"], drive["owner_studio_id"]),
+            ownership=ownership_text(drive),
             fields=(*ADD_FIELDS, "qr_code"),
             labels=LABELS,
             csrf=csrf(),

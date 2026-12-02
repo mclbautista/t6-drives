@@ -213,21 +213,11 @@ def _match_helper_drive(
         suspected = [m for m in matches if m.get("match") == "suspected"]
         if len(suspected) == 1:
             return dict(suspected[0])
-    candidates = [c for c in (volume_name, label) if c]
-    if candidates:
-        drives = gateway.read("drive_list", DriveListInput())["drives"]
-        for candidate in candidates:
-            needle = candidate.casefold()
-            matched = [
-                d
-                for d in drives
-                if any(
-                    a.get("open", True) and (a.get("label") or "").strip().casefold() == needle
-                    for a in d.get("open_assignments", ())
-                )
-            ]
-            if len(matched) == 1:
-                return dict(matched[0])
+    for candidate in (c for c in (volume_name, label) if c):
+        # The Drive whose open Project use carries this label, in any case; none when several do.
+        matched = gateway.read("drive_list", DriveListInput(assignment_label=candidate))["drives"]
+        if len(matched) == 1:
+            return dict(matched[0])
     return None
 
 

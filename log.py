@@ -46,16 +46,19 @@ def register_log(app: Flask, gateway: Gateway, csrf: Callable[[], str]) -> None:
         }
         typed = filters["drive"]
         if typed and not typed.startswith("t6d_"):
-            # People type a label or serial, not a Drive ID: look at every Drive that matches it.
+            # People type a label or serial, not a Drive ID: the movements of every Drive that
+            # matches it, in one read.
             matches = gateway.read("drive_list", DriveListInput(q=typed, limit=25))["drives"]
-            found: dict[str, Any] = {}
-            for match in matches:
-                one = {**filters, "drive": match["id"]}
-                for movement in gateway.read("movement_list", MovementListInput(**one))[
-                    "movements"
-                ]:
-                    found[movement["id"]] = movement
-            movements = list(found.values())
+            movements = (
+                gateway.read(
+                    "movement_list",
+                    MovementListInput(
+                        **{**filters, "drive": None}, drives=[m["id"] for m in matches]
+                    ),
+                )["movements"]
+                if matches
+                else []
+            )
         else:
             movements = gateway.read("movement_list", MovementListInput(**filters))["movements"]
         options: list[tuple[str, str]] = []

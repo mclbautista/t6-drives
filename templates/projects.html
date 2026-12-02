@@ -2,19 +2,27 @@
 {% block title %}Projects{% endblock %}
 {% block content %}
 <div class="page-head"><h1>Projects</h1></div>
-<form class="filters" method="get" action="/projects" role="search">
+<form class="filters filters--row" method="get" action="/projects" role="search">
+<input type="hidden" name="sort" value="{{ sort }}"><input type="hidden" name="dir" value="{{ direction }}">
 <div class="field"><label for="p-q">Search</label><input id="p-q" type="search" name="q" value="{{ q }}" placeholder="Name or code"></div>
 <div class="field"><label for="p-kind">Show</label><select id="p-kind" name="kind"><option value="">All Projects</option>{% for value, text in kinds.items() %}<option value="{{ value }}" {% if kind == value %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
-<div class="field"><label for="p-sort">Sort</label><select id="p-sort" name="sort">{% for value, text in sorts.items() %}<option value="{{ value }}" {% if sort == value %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></div>
 <div class="field"><label class="check"><input type="checkbox" name="out" value="1" {% if out %}checked{% endif %}> Has drives out</label></div>
 <div class="form-actions"><button class="btn btn--primary">Find</button>{% if filtered %}<a class="btn btn--quiet" href="/projects">Clear</a>{% endif %}</div>
 </form>
-<ul class="stack">
+<div class="table-scroll"><table class="data data--compact projects-table">
+<thead><tr>
+{% for column, extra in (('name', ''), ('total', 'num'), ('in_house', 'num'), ('out', 'num'), ('latest', '')) %}{% set h = headers[column] %}
+<th scope="col"{% if extra %} class="{{ extra }}"{% endif %}{% if h.aria %} aria-sort="{{ h.aria }}"{% endif %}><a class="sort-link" href="{{ h.href }}">{{ h.label }}{% if h.arrow %} <span aria-hidden="true">{{ h.arrow }}</span>{% endif %}</a></th>{% endfor %}
+</tr></thead>
+<tbody>
 {% for p in projects %}
-<li data-project="{{ p.key }}"><article class="card">
-<h2><a href="/projects/view?project={{ p.key|urlencode }}">{{ p.name }}</a>{% if p.text_only %} <span class="muted" title="Name from the sheet, not linked to a registered Project">(name only)</span>{% endif %}</h2>
-<p>Total <span data-count="total">{{ p.total }}</span> · In-house <span data-count="in_house">{{ p.in_house }}</span> · Released <span data-count="released">{{ p.released }}</span></p>
-</article></li>
-{% else %}<li class="empty-note">{% if filtered %}No Projects match.{% else %}No Projects with Drives.{% endif %}</li>{% endfor %}
-</ul>
+<tr data-project="{{ p.key }}">
+<th scope="row"><a href="/projects/view?project={{ p.key|urlencode }}">{{ p.name }}</a>{% if p.text_only %} <span class="unlinked" title="Name from the sheet, not linked to a registered Project">○ not linked</span>{% endif %}</th>
+<td class="num" data-count="total">{{ p.total }}</td>
+<td class="num" data-count="in_house">{{ p.in_house }}</td>
+<td class="num" data-count="released">{{ p.released }}</td>
+<td>{% if p.latest_movement|human_date != '—' %}<span title="{{ p.latest_movement|full_date }}">{{ p.latest_movement|human_date }}</span> <span class="muted">{{ p.latest_movement|relative_age }}</span><span class="on-print"> ({{ p.latest_movement|full_date }})</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+</tr>
+{% else %}<tr><td colspan="5" class="empty-note">{% if filtered %}No Projects match.{% else %}No Projects with Drives.{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
 {% endblock %}

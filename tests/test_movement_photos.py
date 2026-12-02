@@ -131,12 +131,14 @@ class MovementPageTests(PhotoCase):
         self.assertEqual(self.web.get(f"/movements/{self.movement}/photo").status_code, 404)
         self.assertEqual(self.web.get("/movements/t6m_unknown").status_code, 404)
 
-    def test_the_log_shows_a_thumbnail_and_links_to_the_movement(self):
+    def test_the_log_marks_a_photo_and_links_to_the_movement_that_shows_it(self):
         self.upload(f"/movements/{self.movement}/photo", PHOTO, form=f"/movements/{self.movement}")
-        html = self.text(f"/movements?drive={self.drive}")
-        self.assertIn(f'src="/movements/{self.movement}/photo"', html)
-        self.assertIn('loading="lazy"', html)
-        self.assertIn(f'href="/movements/{self.movement}"', html)
+        html = self.text(f"/log?drive={self.drive}")
+        self.assertIn(f'class="photo-mark" href="/movements/{self.movement}"', html)
+        self.assertNotIn("<img", html.split("</header>")[1])
+        self.assertIn(
+            f'src="/movements/{self.movement}/photo"', self.text(f"/movements/{self.movement}")
+        )
 
     def test_delete_refused_by_the_api_is_said_in_plain_words(self):
         self.upload(f"/movements/{self.movement}/photo", PHOTO, form=f"/movements/{self.movement}")

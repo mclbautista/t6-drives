@@ -25,6 +25,7 @@ from t6.verbs import (
     DriveProjectMovementsInput,
     DriveProjectsInput,
     DriveReloadReportInput,
+    DriveShipmentsInput,
     MovementListInput,
     PersonGetInput,
     Preview,
@@ -114,12 +115,16 @@ def changed_facts(
     return changes
 
 
-PROJECT_SORTS = {
-    "latest": "Latest movement",
-    "az": "A to Z",
-    "out": "Most drives out",
-    "total": "Most drives in total",
+# Sortable Projects columns: the count it sorts by, the direction a first click gives, its heading.
+PROJECT_COLUMNS = {
+    "name": ("plain", "asc", "Project"),
+    "total": ("total", "desc", "Total"),
+    "in_house": ("in_house", "desc", "In house"),
+    "out": ("released", "desc", "Out"),
+    "latest": ("latest_movement", "desc", "Last movement"),
 }
+PROJECT_SORT_ALIASES = {"az": "name"}  # an address from before the table
+LOG_TABS = {"movements": "Movements", "shipments": "Shipments"}
 PROJECT_KINDS = {"registered": "Registered", "name_only": "Name only, not linked to a Project yet"}
 PLACES = ("TABLE", "CABINET", "SHELF", "BOX")
 KEEP = "keep"  # a select choice that sends nothing for that fact
@@ -128,6 +133,11 @@ ID = re.compile(
 )  # what an ID in a path may look like; the API judges the rest
 PHOTO_TYPES = ("image/png", "image/jpeg", "image/webp")
 SHEET_ID = re.compile(r"[A-Za-z0-9_-]{20,}")
+
+
+def plain_project(name: str) -> str:
+    """A Project name as people read it: an import's `Unresolved:` marker is not part of the name."""
+    return re.sub(r"^\s*unresolved:\s*", "", name, flags=re.IGNORECASE)
 
 
 def sheet_url(workbook: str) -> str | None:
@@ -222,6 +232,7 @@ def create_app(
             gateway.retry()
 
     app.jinja_env.filters["plain"] = glossary.plain
+    app.jinja_env.filters["project_name"] = plain_project
     for helper in (
         present.human_date,
         present.full_date,
@@ -353,15 +364,18 @@ def create_app(
         kind = request.args.get("kind", "")
         kind = kind if kind in PROJECT_KINDS else ""
         sort = request.args.get("sort", "")
-        sort = sort if sort in PROJECT_SORTS else "latest"
+        sort = PROJECT_SORT_ALIASES.get(sort, sort)
+        sort = sort if sort in PROJECT_COLUMNS else "latest"
+        direction = request.args.get("dir", "")
+        direction = direction if direction in ("asc", "desc") else PROJECT_COLUMNS[sort][1]
         listed = gateway.read("drive_projects", DriveProjectsInput())["projects"]
         codes = {p["t6_id"]: p.get("project_code") or "" for p in gateway.projects()}
         rows = []
         for item in listed:
             ref = item["project"]
             registered = ref["page_id"] is not None
-            name = gateway.project_display(ref)
-            plain = ref["text"] if ref["text"] is not None else name
+            name = plain_project(gateway.project_display(ref))
+            plain = plain_project(ref["text"]) if ref["text"] is not None else name
             code = codes.get(ref["page_id"], "")
             if q and q.casefold() not in f"{plain} {code}".casefold():
                 continue
@@ -379,22 +393,44 @@ def create_app(
                 }
             )
 
-        def newest_first(row: Mapping[str, Any]) -> tuple[float, str]:
-            """Newest movement first; a Project with none, or none that can be read, goes last."""
+        def stamp(row: Mapping[str, Any]) -> float | None:
+            """When the newest movement was, or None for a Project with none that can be read."""
             try:
                 when = datetime.fromisoformat(row.get("latest_movement") or "")
             except ValueError:
-                return (math.inf, row["plain"].casefold())
-            stamp = (when if when.tzinfo else when.replace(tzinfo=UTC)).timestamp()
-            return (-stamp, row["plain"].casefold())
+                return None
+            return (when if when.tzinfo else when.replace(tzinfo=UTC)).timestamp()
 
-        ordering = {
-            "latest": newest_first,
-            "az": lambda r: (r["plain"].casefold(),),
-            "out": lambda r: (-r["released"], r["plain"].casefold()),
-            "total": lambda r: (-r["total"], r["plain"].casefold()),
-        }
-        rows.sort(key=ordering[sort])
+        descending = direction == "desc"
+        rows.sort(key=lambda r: r["plain"].casefold())
+        if sort == "latest":
+            # A Project with no movement, or none that can be read, goes last either way.
+            dated = [r for r in rows if stamp(r) is not None]
+            undated = [r for r in rows if stamp(r) is None]
+            dated.sort(key=lambda r: stamp(r) or 0.0, reverse=descending)
+            rows = dated + undated
+        elif sort == "name":
+            rows.sort(key=lambda r: r["plain"].casefold(), reverse=descending)
+        else:
+            rows.sort(key=lambda r: r[PROJECT_COLUMNS[sort][0]], reverse=descending)
+        state = {"q": q, "kind": kind, "out": "1" if out else ""}
+
+        def header(column: str) -> dict[str, str]:
+            """A column header: where it sorts to, which way it would flip, and its aria-sort."""
+            current = column == sort
+            flipped = (
+                ("asc" if direction == "desc" else "desc")
+                if current
+                else PROJECT_COLUMNS[column][1]
+            )
+            query = {"sort": column, "dir": flipped, **{k: v for k, v in state.items() if v}}
+            return {
+                "href": "/projects?" + urlencode(query),
+                "label": PROJECT_COLUMNS[column][2],
+                "aria": ("ascending" if direction == "asc" else "descending") if current else "",
+                "arrow": ("▲" if direction == "asc" else "▼") if current else "",
+            }
+
         return render_template(
             "projects.html",
             projects=rows,
@@ -402,7 +438,8 @@ def create_app(
             out=out,
             kind=kind,
             sort=sort,
-            sorts=PROJECT_SORTS,
+            direction=direction,
+            headers={column: header(column) for column in PROJECT_COLUMNS},
             kinds=PROJECT_KINDS,
             filtered=bool(q or out or kind),
         )
@@ -454,18 +491,60 @@ def create_app(
             person_name=person_name,
         )
 
-    @app.get("/log")
+    LOG_FILTERS = ("project", "drive", "person", "q", "start", "end")
+
     @app.get("/movements")
-    def movements_page():
+    def movements_moved():
+        return redirect("/log?" + urlencode({"tab": "movements", **request.args.to_dict()}))
+
+    @app.get("/log")
+    def log_page():
+        tab = request.args.get("tab", "")
+        tab = tab if tab in LOG_TABS else "movements"
+        if tab == "shipments":
+            shipments = gateway.read("drive_shipments", DriveShipmentsInput())["shipments"]
+            return render_template(
+                "log.html",
+                tab=tab,
+                tabs=LOG_TABS,
+                shipments=shipments,
+                display=gateway.project_display,
+            )
         filters: dict[str, Any] = {
-            name: request.args.get(name, "").strip() or None
-            for name in ("project", "drive", "person", "q", "start", "end")
+            name: request.args.get(name, "").strip() or None for name in LOG_FILTERS
         }
-        listed = gateway.read("movement_list", MovementListInput(**filters))
+        typed = filters["drive"]
+        if typed and not typed.startswith("t6d_"):
+            # People type a label or serial, not a Drive ID: look at every Drive that matches it.
+            matches = gateway.read("drive_list", DriveListInput(q=typed, limit=25))["drives"]
+            found: dict[str, Any] = {}
+            for match in matches:
+                one = {**filters, "drive": match["id"]}
+                for movement in gateway.read("movement_list", MovementListInput(**one))[
+                    "movements"
+                ]:
+                    found[movement["id"]] = movement
+            movements = list(found.values())
+        else:
+            movements = gateway.read("movement_list", MovementListInput(**filters))["movements"]
+        options: list[tuple[str, str]] = []
+        for item in gateway.read("drive_projects", DriveProjectsInput())["projects"]:
+            ref = item["project"]
+            options.append(
+                (ref["page_id"] or ref["text"], plain_project(gateway.project_display(ref)))
+            )
+        options.sort(key=lambda option: option[1].casefold())
+        chosen = filters["project"]
+        extra = chosen if chosen and chosen not in dict(options) else None
         return render_template(
-            "movements.html",
-            movements=sorted(listed["movements"], key=lambda m: m["on"] or "", reverse=True),
+            "log.html",
+            tab=tab,
+            tabs=LOG_TABS,
+            movements=sorted(movements, key=lambda m: m["on"] or "", reverse=True),
             display=gateway.project_display,
+            project_options=options,
+            extra_project=extra,
+            filtered=any(value is not None for value in filters.values()),
         )
 
     def facts(form: Mapping[str, str]) -> dict[str, Any]:
@@ -921,7 +1000,10 @@ def create_app(
 
         return finish(
             outcome,
-            lambda done: "/movements?drive=" + (done.result["movement"]["drive"] or ""),
+            lambda done: (
+                "/log?"
+                + urlencode({"tab": "movements", "drive": done.result["movement"]["drive"] or ""})
+            ),
             again,
             missing_is_404=False,
         )

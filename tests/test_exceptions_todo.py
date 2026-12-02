@@ -105,20 +105,19 @@ class MovementPhotoTests(CorrectionCase):
     def test_a_movement_recorded_from_transmittal_shows_its_photo_and_opens_it(self):
         drive, movement = self.released_drive()
         capture = self.movements(drive=drive)[0]["capture"]
-        html = self.text(f"/movements?drive={drive}")
-        found = re.search(rf'<li[^>]*id="m-{movement}".*?</li>', html, re.DOTALL)
+        html = self.text(f"/log?drive={drive}")
+        found = re.search(rf'<tr[^>]*id="m-{movement}".*?</tr>', html, re.DOTALL)
         assert found is not None
         item = found.group(0)
-        self.assertIn(f'<a class="movement-photo" href="/captures/{capture}/photo"', item)
-        self.assertIn(f'<img class="thumb" src="/captures/{capture}/photo"', item)
+        self.assertIn(f'<a class="photo-mark" href="/captures/{capture}/photo"', item)
         self.assertEqual(self.web.get(f"/captures/{capture}/photo").data, PHOTO)
 
     def test_a_movement_loaded_from_the_sheets_has_no_photo(self):
         load_projects(self)
-        html = self.text("/movements")
-        items = re.findall(r"<li[^>]*data-movement=.*?</li>", html, re.DOTALL)
+        html = self.text("/log")
+        items = re.findall(r"<tr[^>]*data-movement=.*?</tr>", html, re.DOTALL)
         self.assertGreater(len(items), 0)
-        self.assertEqual([li for li in items if 'class="thumb"' in li], [])
+        self.assertEqual([row for row in items if "photo-mark" in row], [])
 
     def test_a_movement_in_the_needs_a_project_list_shows_its_photo_too(self):
         self.released_drive()

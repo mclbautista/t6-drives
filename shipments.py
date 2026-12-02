@@ -1,9 +1,10 @@
 """Release a shipment, list shipments and show a shipment's manifest, all through the t6 API."""
 
 from collections.abc import Callable
+from urllib.parse import urlencode
 
-from flask import Flask, render_template, request
-from t6.verbs import DriveListInput, DriveShipmentInput, DriveShipmentsInput
+from flask import Flask, redirect, render_template, request
+from t6.verbs import DriveListInput, DriveShipmentInput
 
 from forms import finish, new_key, posted_key
 from gateway import Gateway
@@ -49,8 +50,7 @@ def register_shipments(app: Flask, gateway: Gateway, csrf: Callable[[], str]) ->
 
     @app.get("/shipments")
     def shipment_list():
-        listed = gateway.read("drive_shipments", DriveShipmentsInput())["shipments"]
-        return render_template("shipments.html", shipments=listed, display=gateway.project_display)
+        return redirect("/log?" + urlencode({"tab": "shipments", **request.args.to_dict()}))
 
     @app.get("/shipments/<key>")
     def shipment_detail(key: str):

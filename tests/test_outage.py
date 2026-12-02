@@ -10,7 +10,7 @@ from t6.client import APIError, Client
 
 from app import create_app
 
-READS = ("/", "/exceptions", "/shipments", "/shipments/new")
+READS = ("/", "/exceptions", "/log?tab=shipments", "/shipments/new")
 
 
 class UnavailableReadTests(DriveAppCase):

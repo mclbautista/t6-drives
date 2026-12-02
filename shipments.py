@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from datetime import date
+from typing import Any
 from urllib.parse import urlencode
 
 from flask import Flask, redirect, render_template, request
@@ -13,9 +14,13 @@ from gateway import Gateway
 
 def register_shipments(app: Flask, gateway: Gateway, csrf: Callable[[], str]) -> None:
     def release_form(
-        error: str | None = None, chosen: list[str] | None = None, unknown: list[str] | None = None
+        error: str | None = None,
+        chosen: list[str] | None = None,
+        unknown: list[str] | None = None,
+        drives: list[dict[str, Any]] | None = None,
     ):
-        drives = gateway.read("drive_list", DriveListInput())["drives"]
+        if drives is None:
+            drives = gateway.read("drive_list", DriveListInput())["drives"]
         form = request.form if request.method == "POST" else request.args
         if (
             chosen is None
@@ -48,7 +53,7 @@ def register_shipments(app: Flask, gateway: Gateway, csrf: Callable[[], str]) ->
             # Adding, removing or a code left in the scan box: show the Drives again, nothing is released.
             drives = gateway.read("drive_list", DriveListInput())["drives"]
             chosen, unknown = scan_state(form, drives)
-            return release_form(chosen=chosen, unknown=unknown)
+            return release_form(chosen=chosen, unknown=unknown, drives=drives)
         chosen = list(dict.fromkeys(form.getlist("drive_id")))
         person, studio = form.get("person", "").strip(), form.get("studio", "").strip()
         if person or studio:

@@ -323,6 +323,18 @@ class HelperMatchingTests(HelperEndpointCase):
         self.assertEqual(by_serial.status_code, 200)
         self.assertEqual(by_serial.get_json()["drive"]["id"], d_ser)
 
+        # A volume name reads only the Drives with that open Project use, never every Drive.
+        original, asked = self.api.api, []
+
+        def recording(request):
+            if request.path == "/v1/drive/list":
+                asked.append(json.loads(request.body or b"{}"))
+            return original(request)
+
+        with patch.object(self.api, "api", side_effect=recording):
+            self.post_helper(self.scan_payload(volume_name="Show_Vol_A"))
+        self.assertEqual([a.get("assignment_label") for a in asked], ["Show_Vol_A"])
+
 
 class HelperPreviewSaveAndErrorsTests(HelperEndpointCase):
     def test_preview_writes_nothing_and_save_records_scan_with_idempotency_and_order(self):

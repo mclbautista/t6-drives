@@ -62,9 +62,10 @@ def register_batch(app: Flask, gateway: Gateway, csrf: Callable[[], str]) -> Non
         # read now. That only protects the short window between this read and the write, not the time
         # the page was open; the Drives page carries its own versions and protects all of it.
         current: dict[str, str] = {}
-        if any(not form.get("version." + d, "").strip() for d in chosen):
+        unversioned = [d for d in chosen if not form.get("version." + d, "").strip()]
+        if unversioned:
             try:
-                listed = gateway.read("drive_list", DriveListInput())["drives"]
+                listed = gateway.read("drive_list", DriveListInput(ids=unversioned))["drives"]
                 current = {d["id"]: d["version"] for d in listed}
             except ApiUnavailable:
                 pass  # the writes wait to be sent, as they do from the Drive page

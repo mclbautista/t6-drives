@@ -31,9 +31,10 @@ def write_each(
     A form that carries `label.<id>` names the Drives itself; one that does not has them read from the API.
     """
     names: dict[str, str] = {}
-    if any(not form.get("label." + d) for d in drive_ids):  # a form without its labels
+    unnamed = [d for d in drive_ids if not form.get("label." + d)]  # a form without its labels
+    if unnamed:
         try:
-            listed = gateway.read("drive_list", DriveListInput())["drives"]
+            listed = gateway.read("drive_list", DriveListInput(ids=unnamed))["drives"]
             names = {d["id"]: d["label"] or d["description"] or "" for d in listed}
         except ApiUnavailable:
             pass
@@ -64,9 +65,13 @@ def results_page(results: list[dict[str, str]], **page: str):
 
 def register_custody(app: Flask, gateway: Gateway, csrf: Callable[[], str]) -> None:
     def receive_form(
-        error: str | None = None, chosen: list[str] | None = None, unknown: list[str] | None = None
+        error: str | None = None,
+        chosen: list[str] | None = None,
+        unknown: list[str] | None = None,
+        drives: list[dict[str, Any]] | None = None,
     ):
-        drives = gateway.read("drive_list", DriveListInput())["drives"]
+        if drives is None:
+            drives = gateway.read("drive_list", DriveListInput())["drives"]
         form = request.form if request.method == "POST" else request.args
         if chosen is None:  # opened from a link: ?drive=<id> adds that Drive
             known = {d["id"] for d in drives}
@@ -98,7 +103,7 @@ def register_custody(app: Flask, gateway: Gateway, csrf: Callable[[], str]) -> N
         if form.get("action") == "add" or "remove" in form or form.get("scan", "").strip():
             drives = gateway.read("drive_list", DriveListInput())["drives"]
             chosen, unknown = scan_state(form, drives)
-            return receive_form(chosen=chosen, unknown=unknown)
+            return receive_form(chosen=chosen, unknown=unknown, drives=drives)
         chosen = list(dict.fromkeys(form.getlist("drive_id")))
         method = RECEIVE_KINDS.get(form.get("kind", ""))
         if method is None:

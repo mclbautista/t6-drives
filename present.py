@@ -5,6 +5,7 @@ page. A value that is missing or cannot be read is shown as a dash. The plain wo
 system term is called to a person) stay in glossary.py.
 """
 
+import re
 from collections.abc import Mapping
 from datetime import UTC, date, datetime
 from typing import Any
@@ -264,3 +265,8 @@ def now_strip(
         ("Project", ", ".join(open_uses) if open_uses else "No open Project use"),
         ("Place", str(drive["place"]) if drive.get("place") else MISSING),
     ]
+
+
+def plain_project(name: str) -> str:
+    """A Project name as people read it: an import's `Unresolved:` marker is not part of the name."""
+    return re.sub(r"^\s*unresolved:\s*", "", name, flags=re.IGNORECASE)

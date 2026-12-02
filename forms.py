@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from flask import abort, current_app, redirect, render_template, session
+from flask import abort, current_app, redirect, render_template, request, session
 from itsdangerous import BadSignature, URLSafeSerializer
 from t6.verbs import Done, Outcome, Refused
 
@@ -157,3 +157,18 @@ def redeem_undo(token: str) -> tuple[str, list[tuple[str, str | None]]] | str:
         return "This Undo was already used, or is not for this browser. Nothing was changed."
     session["undo_live"] = [n for n in live if n != nonce]
     return nonce, undo
+
+
+PLACES = ("TABLE", "CABINET", "SHELF", "BOX")
+KEEP = "keep"  # a select choice that sends nothing for that fact
+ID = re.compile(
+    r"[A-Za-z0-9_-]{1,80}"
+)  # what an ID in a path may look like; the API judges the rest
+COMMAND_BAR_LIMIT = 8
+
+
+def wants_json() -> bool:
+    """True only when the caller asks for JSON ahead of HTML; a browser page load never does."""
+    return request.accept_mimetypes.best_match(["text/html", "application/json"]) == (
+        "application/json"
+    )

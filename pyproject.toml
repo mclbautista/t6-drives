@@ -29,11 +29,11 @@ line-length = 100
 [tool.mypy]
 python_version = "3.12"
 check_untyped_defs = true
-files = ["app.py", "gateway.py", "forms.py", "outbox.py", "custody.py", "catalog.py", "shipments.py", "reload.py", "runtime.py", "glossary.py", "present.py", "movement_photos.py", "tools", "tests"]
+files = ["app.py", "gateway.py", "forms.py", "outbox.py", "custody.py", "catalog.py", "shipments.py", "reload.py", "runtime.py", "glossary.py", "present.py", "movement_photos.py", "attention.py", "today.py", "drives.py", "drive_page.py", "batch.py", "people.py", "projects.py", "log.py", "undo.py", "tools", "tests"]
 
 [build-system]
 requires = ["setuptools==80.9.0"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-py-modules = ["app", "gateway", "forms", "outbox", "custody", "catalog", "shipments", "reload", "runtime", "glossary", "present", "movement_photos"]
+py-modules = ["app", "gateway", "forms", "outbox", "custody", "catalog", "shipments", "reload", "runtime", "glossary", "present", "movement_photos", "attention", "today", "drives", "drive_page", "batch", "people", "projects", "log", "undo"]

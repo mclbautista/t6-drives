@@ -8,7 +8,7 @@ from t6.verbs import Done, DriveReloadReportInput, Outcome, Preview, Refused
 from forms import new_key, notice, posted_key
 from gateway import Gateway, describe
 
-BACK = ("/exceptions", "Exceptions")
+BACK = ("/", "Today")
 
 
 def register_reload(app: Flask, gateway: Gateway, csrf: Callable[[], str]) -> None:
@@ -50,6 +50,12 @@ def register_reload(app: Flask, gateway: Gateway, csrf: Callable[[], str]) -> No
             "reload.html", report=report, token=outcome.token, key=key, csrf=csrf()
         )
 
+    @app.get("/exceptions/report")
+    def reload_report():
+        """The last reload and the Project names the sheets use that T6 does not know: read only."""
+        report = gateway.read("drive_reload_report", DriveReloadReportInput())["report"]
+        return render_template("reload_report.html", report=report)
+
     @app.post("/exceptions/reload")
     def reload_now():
         key = posted_key(request.form)
@@ -63,4 +69,4 @@ def register_reload(app: Flask, gateway: Gateway, csrf: Callable[[], str]) -> No
             f"{drives} Drive{'' if drives == 1 else 's'}, "
             f"{result['exceptions']} not loaded."
         )
-        return redirect("/exceptions", code=303)
+        return redirect("/", code=303)

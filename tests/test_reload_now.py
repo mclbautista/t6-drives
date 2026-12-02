@@ -65,9 +65,9 @@ class ReloadCase(DriveAppCase):
 
 
 class ReloadNowTests(ReloadCase):
-    def test_exceptions_offers_a_reload_now_button(self):
-        html = self.text("/exceptions")
-        self.assertIn('<a class="btn" href="/exceptions/reload">Reload now</a>', html)
+    def test_today_has_a_footer_link_to_the_reload(self):
+        html = self.text("/")
+        self.assertIn('<a href="/exceptions/reload">Reload from the sheets</a>', html)
 
     def test_the_summary_comes_first_and_nothing_changes_until_confirm(self):
         self.api.add_drive(label="Synthetic before reload", serial="SYN-BEFORE")
@@ -87,7 +87,7 @@ class ReloadNowTests(ReloadCase):
         self.assertIn("1 Drive", html)
         self.assertNotIn("No reload has run yet", html)
 
-    def test_confirming_reloads_and_the_exceptions_list_refreshes(self):
+    def test_confirming_reloads_and_today_refreshes(self):
         self.api.add_drive(label="Synthetic before reload", serial="SYN-BEFORE")
         self.api.import_exception(
             workbook="synthetic.xlsx", sheet="Log", row=3, reason="old problem", detail="x"
@@ -95,12 +95,12 @@ class ReloadNowTests(ReloadCase):
         form = self.confirm_form(self.text("/exceptions/reload"))
         response = self.web.post("/exceptions/reload", data=form)
         self.assertEqual(response.status_code, 303)
-        self.assertEqual(response.headers["Location"], "/exceptions")
+        self.assertEqual(response.headers["Location"], "/")
         self.assertEqual(self.labels(), ["Synthetic sheet drive"])
-        html = self.text("/exceptions")
+        html = self.text("/")
         self.assertIn("Reloaded: 2 rows read, 1 Drive", html)
         self.assertNotIn("old problem", html)
-        self.assertNotIn("Reloaded:", self.text("/exceptions"))
+        self.assertNotIn("Reloaded:", self.text("/"))
 
     def test_confirming_twice_is_one_reload(self):
         form = self.confirm_form(self.text("/exceptions/reload"))
@@ -160,4 +160,4 @@ class ReloadAfterCutoverTests(ReloadCase):
 
     def test_the_button_is_still_there_so_the_refusal_explains_itself(self):
         self.go_live()
-        self.assertIn("Reload now", self.text("/exceptions"))
+        self.assertIn("Reload now", self.text("/exceptions/report"))

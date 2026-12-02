@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Sheet reload{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Sheet reload</h1><div class="actions"><a class="btn" href="/exceptions/reload">Reload now</a></div></div>
+{% if report %}<p class="muted">Reloaded {{ report.at }}: {{ report.rows_read }} rows read, {{ report.drives }} Drives, {{ report.movements_unmatched }} movements not matched to a Drive.</p>
+<h2>Project names the sheet uses that T6 does not know</h2>
+{% if report.unmapped_projects %}<ul class="plain">{% for name in report.unmapped_projects %}<li>{{ name }}</li>{% endfor %}</ul>{% else %}<div class="card empty"><p class="empty-title">Every Project name is known.</p></div>{% endif %}
+{% else %}<div class="card empty"><p class="empty-title">No reload has run.</p></div>{% endif %}
+<p class="small"><a href="/">Back to Today</a></p>
+{% endblock %}

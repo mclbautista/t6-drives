@@ -22,11 +22,10 @@ class DesignTests(DriveAppCase):
         ]
         for url in [
             *urls,
-            "/inbox",
             "/log?tab=shipments",
             "/shipments/new",
             "/custody/receive",
-            "/exceptions",
+            "/exceptions/report",
             "/outbox",
         ]:
             response = self.web.get(url)

@@ -36,7 +36,14 @@ class StaticAssetTests(DriveAppCase):
 
     def test_no_page_asks_another_host_for_anything(self):
         drive = self.api.add_drive(label="Synthetic brand drive")
-        for url in ["/", "/new", f"/drive/{drive}", "/inbox", "/outbox", "/log?tab=shipments"]:
+        for url in [
+            "/",
+            "/new",
+            f"/drive/{drive}",
+            "/exceptions/report",
+            "/outbox",
+            "/log?tab=shipments",
+        ]:
             html = self.text(url)
             for gone in (
                 "fonts.googleapis.com",

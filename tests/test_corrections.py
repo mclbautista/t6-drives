@@ -187,21 +187,19 @@ class PlaceAndOwnershipTests(CorrectionCase):
         self.assertEqual(self.api.drive(drive)["drive"]["office_location"], "CABINET")
 
 
-class ExceptionsPageTests(CorrectionCase):
+class TodayFixTests(CorrectionCase):
     def test_setting_a_project_removes_a_movement_from_the_needs_a_project_list(self):
         project = self.api.project("Synthetic needs project")
         drive, movement = self.released_drive()
-        html = self.text("/exceptions")
-        self.assertIn("Pick a Project", html)
+        html = self.text("/")
+        self.assertIn("has no Project", html)
         self.assertIn(f'data-movement="{movement}"', html)
         self.assertIn("Synthetic master", html)
         self.assertIn(f'<option value="{project}"', html)
-        response = self.submit(
-            f"/movements/{movement}/project", form="/exceptions", project=project
-        )
+        response = self.submit(f"/movements/{movement}/project", form="/", project=project)
         self.assertEqual(response.status_code, 303)
-        self.assertEqual(response.headers["Location"], "/exceptions")
-        self.assertNotIn(f'data-movement="{movement}"', self.text("/exceptions"))
+        self.assertEqual(response.headers["Location"], "/#fix")
+        self.assertNotIn(f'data-movement="{movement}"', self.text("/"))
         self.assertEqual(
             self.api.read("movement_list", MovementListInput, needs_project=True)["movements"], []
         )
@@ -212,15 +210,15 @@ class ExceptionsPageTests(CorrectionCase):
 
     def test_a_project_that_is_not_registered_is_refused_and_the_movement_stays_listed(self):
         drive, movement = self.released_drive()
-        response = self.submit(f"/movements/{movement}/project", form="/exceptions", project="")
+        response = self.submit(f"/movements/{movement}/project", form="/", project="")
         self.assertEqual(response.status_code, 400)
-        self.assertIn(f'data-movement="{movement}"', self.text("/exceptions"))
+        self.assertIn(f'data-movement="{movement}"', self.text("/"))
         self.assertEqual(len(self.movements(drive=drive)), 1)
 
     def test_unmapped_project_names_and_the_time_of_the_last_reload_come_from_its_report(self):
-        self.assertIn("No reload has run.", self.text("/exceptions"))
+        self.assertIn("No reload has run.", self.text("/exceptions/report"))
         load_projects(self)
-        html = self.text("/exceptions")
+        html = self.text("/exceptions/report")
         self.assertIn("Project names the sheet uses that T6 does not know", html)
         for name in ("Synthetic text project", "Synthetic violet"):
             self.assertIn(f"<li>{name}</li>", html)
@@ -232,14 +230,14 @@ class ExceptionsPageTests(CorrectionCase):
         self.api.import_exception(
             workbook="synthetic.xlsx", sheet="Log", row=9, reason="bad row", detail="x"
         )
-        html = self.text("/exceptions")
-        self.assertIn("Fix a row in the sheet", html)
+        html = self.text("/")
+        self.assertIn("Fix", html)
         self.assertIn("bad row", html)
 
     def test_overdue_t6_drives_are_listed_from_the_reminder_read(self):
         project = self.api.project("Synthetic overdue project")
         drive = self.api.add_drive(label="Synthetic overdue", serial="SYN-OD")
-        self.assertEqual(self.text("/exceptions").count('data-item="overdue"'), 0)
+        self.assertEqual(self.text("/").count('data-item="overdue"'), 0)
         self.api.write(
             "drive_release",
             DriveReleaseInput,
@@ -250,8 +248,8 @@ class ExceptionsPageTests(CorrectionCase):
             # t6 counts days out in Manila days, so date the release from Manila today.
             on=(datetime.now(timezone(timedelta(hours=8))).date() - timedelta(days=40)).isoformat(),
         )
-        html = self.text("/exceptions")
-        self.assertIn("Overdue T6 drives", html)
+        html = self.text("/")
+        self.assertIn("Overdue", html)
         self.assertIn("Synthetic overdue", html)
         self.assertIn("SYN-OD", html)
         self.assertIn("Invented Recipient", html)

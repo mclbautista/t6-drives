@@ -285,6 +285,8 @@ class KeyboardBrowserTest(DriveAppCase):
         self.press("/")
         self.assertNotEqual(self.active_id(), "h-q")
         self.press("Shift+?")
+        expect(page.get_by_role("dialog", name="Keyboard shortcuts")).to_have_count(0)
+        page.get_by_role("button", name="Keyboard shortcuts").click()
         sheet = page.get_by_role("dialog", name="Keyboard shortcuts")
         switch = sheet.get_by_label("Single-key shortcuts on")
         expect(switch).not_to_be_checked()
@@ -335,17 +337,58 @@ class KeyboardBrowserTest(DriveAppCase):
             self.press("g", "d")
             self.assertEqual(page.evaluate("location.pathname"), "/projects")
 
-    def test_the_first_key_of_a_scanner_burst_fires_no_shortcut(self):
-        self.drives(1)
+    def fire(self, script):
+        """Dispatch synthetic keydowns in one page turn, then report after the shortcut delay has passed."""
+        return self.page.evaluate(
+            """async (script) => {
+              const key = (k) => document.dispatchEvent(new KeyboardEvent("keydown", {key: k, bubbles: true}));
+              script.forEach(key);
+              await new Promise((r) => setTimeout(r, 250));
+              return [location.pathname, document.activeElement && document.activeElement.tagName];
+            }""",
+            script,
+        )
+
+    def test_a_scanner_burst_fires_no_shortcut_even_a_two_key_one(self):
+        self.drives(2)
         page = self.page
-        page.goto(self.base + "/projects")
+        page.goto(self.base + "/drives")
+        page.wait_for_load_state("networkidle")
         self.idle()
-        # Keys 5 ms apart, as a scanner types: "g" then "d" must not switch pages.
-        page.keyboard.press("g")
-        page.wait_for_timeout(5)
-        page.keyboard.press("d")
-        page.wait_for_timeout(400)
-        self.assertEqual(page.evaluate("location.pathname"), "/projects")
+        # Keys 0 ms apart, as a scanner types: nothing may act, not even when the burst is two keys.
+        path, active = self.fire(["g", "t"])
+        self.assertEqual((path, active), ("/drives", "BODY"))
+        path, active = self.fire(["j", "j"])
+        self.assertEqual((path, active), ("/drives", "BODY"))
+        path, active = self.fire(["j", "j", "j", "j"])
+        self.assertEqual((path, active), ("/drives", "BODY"))
+        # A lone key a person types still acts.
+        path, active = self.fire(["j"])
+        self.assertEqual((path, active), ("/drives", "TR"))
+
+    def test_a_double_press_of_an_approve_key_submits_once(self):
+        for n in range(1, 3):
+            self.api.waiting_capture(f"IN\nSynthetic case {n}", message=n)
+        page = self.page
+        page.goto(self.base + "/")
+        self.idle()
+        page.evaluate(
+            "window.__sent = 0; document.addEventListener('submit', e => { window.__sent++; e.preventDefault(); }, true)"
+        )
+        page.evaluate(
+            "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'j', bubbles: true}))"
+        )
+        page.wait_for_timeout(100)
+        page.evaluate(
+            """async () => {
+              const key = (k) => document.dispatchEvent(new KeyboardEvent("keydown", {key: k, bubbles: true}));
+              key("d");
+              await new Promise((r) => setTimeout(r, 80));
+              key("d");
+              await new Promise((r) => setTimeout(r, 200));
+            }"""
+        )
+        self.assertEqual(page.evaluate("window.__sent"), 1)
 
     def test_hints_show_on_a_pointer_screen_and_vanish_when_shortcuts_are_off(self):
         drive = self.api.add_drive(label="Synthetic hints", serial="SYN-HINTS")

@@ -508,9 +508,13 @@ commandBar();
 /* ---- Scanner: a USB scanner types a code in a burst of keys (30 ms apart or less) and ends with Enter. ---- */
 function scannerBurst() {
   var GAP = 30, MIN = 3;
-  var text = "", last = 0, toast = null, hideToast;
+  var text = "", last = 0, burstAt = 0, toast = null, hideToast;
   // Other shortcuts can ask whether a burst is under way, and leave the keys alone while it is.
-  window.driveScanner = { inBurst: function () { return text.length > 0 && performance.now() - last <= GAP; } };
+  // burstedSince(t): did a key arrive within one gap of the one before it after time t? Short bursts end before a check.
+  window.driveScanner = {
+    inBurst: function () { return text.length > 0 && performance.now() - last <= GAP; },
+    burstedSince: function (t) { return burstAt >= t; }
+  };
 
   function typing(node) {
     if (!node || !node.tagName) return false;
@@ -563,7 +567,7 @@ function scannerBurst() {
       return;
     }
     if (text && now - last > GAP) text = "";
-    if (text) { event.preventDefault(); event.stopImmediatePropagation(); }
+    if (text) { burstAt = now; event.preventDefault(); event.stopImmediatePropagation(); }
     text += event.key;
     last = now;
   }, true);
@@ -734,10 +738,22 @@ function keyboardShortcuts() {
   function dialogOpen() { return !!document.querySelector(".cmdk, .sheet"); }
   // A scanner types its first key like anyone. Wait one burst gap, then act only if no burst followed.
   function later(fn) {
+    var started = performance.now();
     setTimeout(function () {
-      if (window.driveScanner && window.driveScanner.inBurst()) return;
+      var scanner = window.driveScanner;
+      if (scanner && (scanner.inBurst() || scanner.burstedSince(started))) return;
       fn();
     }, 40);
+  }
+  // Keys that submit or navigate act once: auto-repeat or a double press must not queue a second click.
+  var busy = false;
+  function once(fn) {
+    return function () {
+      if (busy) return;
+      busy = true;
+      setTimeout(function () { busy = false; }, 3000);
+      fn.apply(null, arguments);
+    };
   }
 
   function rows() {
@@ -756,14 +772,14 @@ function keyboardShortcuts() {
     if (!row.hasAttribute("tabindex")) row.setAttribute("tabindex", "-1");
     row.focus();
   }
-  function openRow(row) {
+  var openRow = once(function (row) {
     if (!row) return;
     var links = Array.prototype.filter.call(row.querySelectorAll("a[href]"), function (a) {
       return !a.matches(".q-thumb, .photo-mark");
     });
     var link = links.filter(function (a) { return !a.target; })[0] || links[0];
     if (link) link.click();
-  }
+  });
   function pick() {
     var row = current();
     var box = row && row.querySelector("input.row-check");
@@ -775,11 +791,11 @@ function keyboardShortcuts() {
     return document.querySelector(".q-row[data-capture]");
   }
   function press(selector) {
-    return function () {
+    return once(function () {
       var row = post();
       var button = row && row.querySelector(selector);
       if (button) button.click();
-    };
+    });
   }
   function typed() {
     var row = post();
@@ -790,21 +806,21 @@ function keyboardShortcuts() {
     if (field) field.focus();
   }
   function click(selector) {
-    return function () {
+    return once(function () {
       var el = document.querySelector(selector);
       if (el) el.click();
-    };
+    });
   }
-  function undo() {
+  var undo = once(function () {
     var form = document.querySelector(".status-line form");
     if (!form) return;
     if (form.requestSubmit) form.requestSubmit(); else form.submit();
-  }
+  });
   function search() {
     var box = document.querySelector("form[data-live-search] input[name=q]") || document.getElementById("h-q");
     if (box && box.getClientRects().length) { box.focus(); box.select(); } else { window.location.href = "/drives"; }
   }
-  function go(url) { return function () { window.location.href = url; }; }
+  function go(url) { return once(function () { window.location.href = url; }); }
 
   var ACTIONS = {
     "/": search, j: function () { step(1); }, k: function () { step(-1); },
@@ -843,7 +859,7 @@ function keyboardShortcuts() {
     });
     html += '</div><label class="sheet-switch"><input type="checkbox" role="switch"' + (enabled ? " checked" : "") +
       "> Single-key shortcuts on</label>" +
-      '<p class="cmdk-help">Turning this off leaves ⌘K, Ctrl K, Esc and ? working. The buttons and links stay.</p></div>';
+      '<p class="cmdk-help">Turning this off stops every single-key shortcut, including ?. ⌘K, Ctrl K and Esc still work, and so do the buttons and links. Use the Keyboard shortcuts button at the foot of the page to come back.</p></div>';
     sheet.innerHTML = html;
     document.body.appendChild(sheet);
     var box = sheet.querySelector("input");
@@ -870,7 +886,7 @@ function keyboardShortcuts() {
       Array.prototype.forEach.call(document.querySelectorAll("details[open]"), function (box) { box.open = false; });
       return;
     }
-    if (key !== "?" && !enabled) return;
+    if (!enabled) return;
     if (typing(event.target) || dialogOpen()) return;
     if (key === "Enter") {
       var row = document.activeElement;

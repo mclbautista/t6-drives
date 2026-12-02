@@ -890,6 +890,8 @@ def create_app(
         if not chosen:
             return nothing_selected("/drives")
         form = request.form
+        if not form.get("project", "").strip():
+            return notice("Choose a Project to receive the Drives into.", "/drives"), 400
         key = posted_key(form)
 
         def values_for(drive_id: str) -> dict[str, Any]:
@@ -908,13 +910,24 @@ def create_app(
         if not chosen:
             return nothing_selected("/drives")
         form = request.form
-        place = form.get("place", KEEP)
-        if place not in ("", *PLACES):
-            return notice("Choose TABLE, CABINET, SHELF, BOX or no place.", "/drives"), 400
+        place = form.get("place", "")
+        if place not in ("none", *PLACES):
+            return notice("Choose a place, or No place to clear it.", "/drives"), 400
+        place = "" if place == "none" else place
         key = posted_key(form)
+        # A page that does not carry each Drive's version (the Log) is checked against the version
+        # read now. That only protects the short window between this read and the write, not the time
+        # the page was open; the Drives page carries its own versions and protects all of it.
+        current: dict[str, str] = {}
+        if any(not form.get("version." + d, "").strip() for d in chosen):
+            try:
+                listed = gateway.read("drive_list", DriveListInput())["drives"]
+                current = {d["id"]: d["version"] for d in listed}
+            except ApiUnavailable:
+                pass  # the writes wait to be sent, as they do from the Drive page
 
         def values_for(drive_id: str) -> dict[str, Any]:
-            version = form.get("version." + drive_id, "").strip() or None
+            version = form.get("version." + drive_id, "").strip() or current.get(drive_id)
             return {"drive": drive_id, "office_location": place, "expected_version": version}
 
         # The same write as the Drive page's place form, with a key of its own for each Drive.

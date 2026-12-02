@@ -776,6 +776,8 @@ class BrowserTest(DriveAppCase):
             page.get_by_label("Select synthetic third").check()
             self.assertAlmostEqual(box(bar)["y"] + box(bar)["height"], 700, delta=2)  # sticky
             self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width)
+            for name in ("Receive", "Set place…", "Release…"):  # the labels stay on one line
+                self.assertLess(box(bar.get_by_role("button", name=name))["height"], 46, name)
             bar.get_by_role("button", name="Clear").click()
             expect(bar).to_be_hidden()
             expect(page.get_by_label("Select synthetic first")).not_to_be_checked()

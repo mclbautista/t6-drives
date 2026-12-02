@@ -6,6 +6,7 @@ import unittest
 from urllib.parse import parse_qs, urlparse
 
 from support import DriveAppCase
+from t6.verbs import Done, DriveListInput
 from test_plain_pages import BANNED, ID_PATTERN, visible
 from test_release_receive import chips
 
@@ -45,6 +46,10 @@ class SelectionColumnTests(BatchCase):
         for action in ("Release…", "Receive", "Set place…", "Clear"):
             self.assertIn(action, bar)
         self.assertIn('id="batch-form"', html)
+        self.assertRegex(bar, r'<option value="">Choose a Project</option>')
+        self.assertRegex(
+            bar, r'<option value="">Choose a place</option><option value="none">No place'
+        )
 
     def test_log_rows_with_a_drive_have_a_checkbox_and_the_same_bar(self):
         self.api.capture("OUT\nSYN-A\nR: Invented Courier")
@@ -142,6 +147,12 @@ class BatchReceiveTests(BatchCase):
         self.web.get("/outbox")
         self.assertEqual([len(self.events(d)) for d in (self.a, self.b)], [1, 1])
 
+    def test_no_project_chosen_is_refused_and_nothing_is_recorded(self):
+        response = self.post("receive", [self.a], project="")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Choose a Project", response.get_data(as_text=True))
+        self.assertEqual(self.events(self.a), [])
+
     def test_nothing_selected_is_asked_for_again(self):
         response = self.receive([])
         self.assertEqual(response.status_code, 400)
@@ -199,13 +210,15 @@ class BatchPlaceTests(BatchCase):
 
     def test_a_blank_place_clears_it_and_an_unknown_place_is_refused_up_front(self):
         self.set_place([self.a])
-        self.set_place([self.a], place="")
+        self.assertEqual(self.place_of(self.a), "SHELF")
+        self.set_place([self.a], place="none")  # "No place", chosen on purpose
         self.assertIn(self.place_of(self.a), (None, ""))
-        response = self.set_place([self.a], place="ATTIC")
-        self.assertEqual(response.status_code, 400)
-        self.assertIn(
-            "Choose TABLE, CABINET, SHELF, BOX or no place", response.get_data(as_text=True)
-        )
+        for bad in ("ATTIC", ""):  # an unknown place, and the "Choose a place" default
+            self.set_place([self.a], place="SHELF")
+            response = self.set_place([self.a], place=bad)
+            self.assertEqual(response.status_code, 400, bad)
+            self.assertIn("Choose a place", response.get_data(as_text=True))
+            self.assertEqual(self.place_of(self.a), "SHELF", bad)  # nothing was cleared
         self.assertEqual(self.post("place", [self.a]).status_code, 400)  # no place sent at all
 
     def test_with_the_api_down_each_write_waits_with_its_own_key_and_lands_once(self):
@@ -244,6 +257,21 @@ class BatchPlaceTests(BatchCase):
         response = self.web.post("/drives/batch/place", data={"drive_id": [self.a], "place": "BOX"})
         self.assertEqual(response.status_code, 403)
         self.assertIsNone(self.place_of(self.a))
+
+    def test_from_the_log_each_drive_is_checked_against_the_version_read_at_submit(self):
+        self.api.capture("OUT\nSYN-A\nR: Invented Courier")
+        hidden = self.fields("/log")
+        listed = self.api.read("drive_list", DriveListInput)
+        for drive in listed["drives"]:  # the API's list says Drive A is at another version
+            if drive["id"] == self.a:
+                drive["version"] = "stale0000000"
+        self.api.answers["/v1/drive/list"] = Done(result=listed).model_dump(mode="json")
+        data = {**hidden, "place": "BOX", "drive_id": [self.a, self.b]}
+        html = self.web.post("/drives/batch/place", data=data).get_data(as_text=True)
+        results = html.split("data-results", 1)[1].split("</ul>", 1)[0]
+        self.assertEqual((results.count("Done"), results.count("Refused")), (1, 1))
+        self.assertIsNone(self.place_of(self.a))
+        self.assertEqual(self.place_of(self.b), "BOX")
 
     def test_the_result_page_offers_a_way_back(self):
         html = self.set_place([self.a]).get_data(as_text=True)

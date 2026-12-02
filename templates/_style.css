@@ -559,7 +559,9 @@ details.pick .checklist { margin-top: var(--s2); }
 .batch .btn { background: transparent; color: #fff; border-color: #555; }
 .batch .btn--primary { background: var(--brand); border-color: var(--brand); }
 .batch .btn:hover { border-color: #aaa; }
-.batch-group { display: inline-flex; gap: var(--s1); align-items: center; }
+.batch-group { display: inline-flex; gap: var(--s1); align-items: center; min-width: 0; }
+.batch .btn { white-space: nowrap; }
+.batch-group select { min-width: 0; flex: 0 1 auto; }
 .batch select { min-height: 32px; max-width: 12rem; background: #1E1E1E; color: #fff; border: 1px solid #555; border-radius: var(--radius); }
 .batch .kbd { color: #aaa; font-size: var(--fs-xs); border: 1px solid #555; border-radius: 4px; padding: 0 4px; margin-left: var(--s1); }
 @media (prefers-color-scheme: dark) { .batch { background: #262626; border: 1px solid var(--border-strong); } }

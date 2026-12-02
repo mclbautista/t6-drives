@@ -437,7 +437,7 @@ ul.plain { list-style: none; margin: 0 0 var(--s4); padding: 0; display: grid; g
 .filters--row { grid-template-columns: minmax(12rem, 2fr) minmax(12rem, 2fr) auto auto; }
 .log-table .c-menu { width: 2.5rem; text-align: right; }
 .log-table th, .log-table td { white-space: nowrap; }
-.log-table td:nth-child(3), .log-table td:nth-child(5) { white-space: normal; min-width: 8rem; }
+.log-table td:nth-child(4), .log-table td:nth-child(6) { white-space: normal; min-width: 8rem; }
 .dir { font-weight: 600; font-size: var(--fs-xs); letter-spacing: 0.03em; white-space: nowrap; }
 .dir--out { color: var(--warn-fg); background: var(--warn-bg); border: 1px solid var(--warn-bd); border-radius: 999px; padding: 1px 8px; }
 .dir--in { color: var(--ok-fg); background: var(--ok-bg); border: 1px solid var(--ok-bd); border-radius: 999px; padding: 1px 8px; }
@@ -580,3 +580,31 @@ details.pick .checklist { margin-top: var(--s2); }
 .scan-toast a { text-decoration: underline; }
 @media print { .cmdk, .scan-toast, .hsearch, .scan-btn { display: none; } }
 /* End Command bar */
+
+/* Batch: row checkboxes and the bar that acts on the checked rows */
+.c-check { width: 2.25rem; padding-right: 0; text-align: center; vertical-align: middle; }
+.row-check { width: 18px; height: 18px; margin: 0; accent-color: var(--brand); cursor: pointer; vertical-align: middle; }
+.row-check[hidden] { display: none; }
+.drives-table tbody tr:has(.row-check:checked), .log-table tbody tr:has(.row-check:checked) { background: var(--warn-bg); }
+.batch { position: sticky; bottom: 0; z-index: 4; display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap; padding: var(--s3) var(--s4); margin-top: var(--s3); background: #000; color: #fff; border-radius: var(--radius); }
+.batch[hidden] { display: none; }
+.batch .spacer { flex: 1 1 0; }
+.batch .btn { background: transparent; color: #fff; border-color: #555; }
+.batch .btn--primary { background: var(--brand); border-color: var(--brand); }
+.batch .btn:hover { border-color: #aaa; }
+.batch-group { display: inline-flex; gap: var(--s1); align-items: center; min-width: 0; }
+.batch .btn { white-space: nowrap; }
+.batch-group select { min-width: 0; flex: 0 1 auto; }
+.batch select { min-height: 32px; max-width: 12rem; background: #1E1E1E; color: #fff; border: 1px solid #555; border-radius: var(--radius); }
+.batch .kbd { color: #aaa; font-size: var(--fs-xs); border: 1px solid #555; border-radius: 4px; padding: 0 4px; margin-left: var(--s1); }
+@media (prefers-color-scheme: dark) { .batch { background: #262626; border: 1px solid var(--border-strong); } }
+@media (max-width: 640px) {
+  .drives-table tr .c-check { order: 0; flex: none; width: auto; padding: 0; }
+  .drives-table tr:has(.row-check:checked) { background: var(--warn-bg); }
+  .batch { padding: var(--s2) var(--s3); }
+  .batch .spacer { display: none; }
+  .batch .kbd { display: none; }
+  .batch-count { flex: 1 0 100%; }
+}
+@media print { .batch, .c-check { display: none; } }
+/* End Batch */

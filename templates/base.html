@@ -628,6 +628,56 @@ phoneScan();
   document.addEventListener("focusin", warm);
 })();
 /* ---- end Prefetch ---- */
+
+/* ---- Batch: row selection and the bar. Enhancement only: the checkboxes and the bar's buttons post without it. ---- */
+(function batchSelection() {
+  var bar = document.querySelector("[data-batch-bar]");
+  if (!bar) return;
+  var count = bar.querySelector("[data-batch-count]");
+  var picked = {};
+  function boxes() { return Array.prototype.slice.call(document.querySelectorAll('input.row-check[name="drive_id"]')); }
+  function refresh() {
+    var all = boxes(), now = {};
+    all.forEach(function (box) { if (box.checked) now[box.value] = true; });
+    picked = now;
+    var n = Object.keys(now).length;
+    bar.hidden = n === 0;
+    count.textContent = n + " selected";
+    document.querySelectorAll("[data-select-all]").forEach(function (head) {
+      head.hidden = false;
+      var on = all.filter(function (box) { return box.checked; }).length;
+      head.checked = all.length > 0 && on === all.length;
+      head.indeterminate = on > 0 && on < all.length;
+    });
+  }
+  function restore() {
+    boxes().forEach(function (box) { box.checked = !!picked[box.value]; });
+    refresh();
+  }
+  function clear() { boxes().forEach(function (box) { box.checked = false; }); refresh(); }
+  document.addEventListener("change", function (event) {
+    var box = event.target;
+    if (!box.matches) return;
+    if (box.matches("[data-select-all]")) {
+      boxes().forEach(function (one) { one.checked = box.checked; });
+    } else if (box.matches('input.row-check[name="drive_id"]')) {
+      boxes().forEach(function (one) { if (one.value === box.value) one.checked = box.checked; });
+    } else {
+      return;
+    }
+    refresh();
+  });
+  bar.querySelector("[data-batch-clear]").addEventListener("click", clear);
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Escape" || bar.hidden) return;
+    var field = event.target.closest ? event.target.closest("input:not(.row-check), textarea, select, details[open]") : null;
+    if (!field) clear();
+  });
+  var results = document.getElementById("drive-results");
+  if (results && window.MutationObserver) new MutationObserver(restore).observe(results, { childList: true });
+  restore();
+})();
+/* ---- end Batch ---- */
 </script>
 </body>
 </html>

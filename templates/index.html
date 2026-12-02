@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_macros.html" import review_chip %}
+{% from "_batch.html" import row_check, select_all, batch_bar %}
 {% block title %}Drives{% endblock %}
 {% macro href(over) -%}
 {%- set pairs = dict(request.args.to_dict(), **over).items()|selectattr("1")|list -%}
@@ -41,9 +42,10 @@
 {% if drives %}
 <div class="table-card drives-card">
 <table class="drives-table">
-<thead><tr>{{ sort_head("drive", "Drive") }}<th scope="col">Status</th><th scope="col">With / at</th>{{ sort_head("since", "Since", true) }}<th scope="col">Project</th></tr></thead>
+<thead><tr><th scope="col" class="c-check">{{ select_all("Drive") }}</th>{{ sort_head("drive", "Drive") }}<th scope="col">Status</th><th scope="col">With / at</th>{{ sort_head("since", "Since", true) }}<th scope="col">Project</th></tr></thead>
 <tbody>
 {% for d in drives %}<tr>
+<td class="c-check">{{ row_check(d.id, d.label or "No label", d.version) }}</td>
 <td class="c-drive"><a class="c-id" href="/drive/{{ d.id }}">{{ d.label or 'No label' }}</a>
 {% if d.serial %}<button type="button" class="serial serial-copy" data-copy="{{ d.serial }}" title="Click to copy">{{ d.serial }}</button><span class="copied" aria-live="polite"></span>{% endif %}{% if d.suspected_serial %}<span class="serial serial--suspected">Serial to check: {{ d.suspected_serial }}</span>{% endif %}{% if not d.serial and not d.suspected_serial %}<span class="muted">No serial</span>{% endif %}</td>
 <td class="d-status"><span class="pill pill--{{ d.status|status_tone }}">{{ d.status|status_label }}</span>{% if d.needs_review %}{{ review_chip() }}{% endif %}{% if d.ownership == 't6' %}<span class="chip chip--own">T6 owned</span>{% endif %}</td>
@@ -69,4 +71,5 @@
 </div>
 {% endif %}
 </div>
+{% if drives %}{{ batch_bar(csrf, new_key(), projects, places, today) }}{% endif %}
 {% endblock %}

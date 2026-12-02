@@ -26,6 +26,12 @@ SECOND_SCAN = [
 ]
 
 
+def box(locator):
+    found = locator.bounding_box()
+    assert found is not None
+    return found
+
+
 class QuietHandler(WSGIRequestHandler):
     def log_request(self, code="-", size="-"):
         pass
@@ -280,9 +286,7 @@ class BrowserTest(DriveAppCase):
         page.get_by_role("button", name="Find", exact=True).click()
         expect(page.get_by_text("Serial to check: BROWSER CANDIDATE")).to_be_visible()
         page.get_by_label("Search", exact=True).fill("")
-        page.get_by_text("More filters", exact=True).click()
-        page.get_by_label("Exact serial", exact=True).fill("browser candidate")
-        page.get_by_role("button", name="Find", exact=True).click()
+        page.goto(self.base + "/drives?serial=browser+candidate")  # the exact serial filter
         expect(page.get_by_role("link", name="synthetic browser drive", exact=True)).to_have_count(
             0
         )
@@ -315,9 +319,7 @@ class BrowserTest(DriveAppCase):
                 page.get_by_role("link", name="Retire…", exact=True).click()
         expect(page.locator("#history li")).to_have_count(4)
         page.get_by_label("Main").get_by_role("link", name="Drives", exact=True).click()
-        page.get_by_text("More filters", exact=True).click()
-        page.get_by_label("Status", exact=True).select_option("retired")
-        page.get_by_role("button", name="Find", exact=True).click()
+        page.get_by_role("link", name="Retired", exact=True).click()
         expect(page.get_by_text("synthetic corrected label", exact=False)).to_be_visible()
 
     def test_qr_label_scan_lookup_and_dated_catalog(self):
@@ -336,8 +338,7 @@ class BrowserTest(DriveAppCase):
         page.goto(self.base + "/qr/" + drive_id)  # what scanning the printed label opens
         self.assertTrue(page.url.endswith("/drive/" + drive_id))
         page.goto(self.base + "/drives")
-        page.get_by_text("More filters", exact=True).click()
-        page.get_by_label("Office location", exact=True).fill("shelf 1")
+        page.get_by_label("Place", exact=True).select_option("SHELF")
         page.get_by_role("button", name="Find", exact=True).click()
         expect(page.get_by_role("link", name="Synthetic shelf drive", exact=True)).to_be_visible()
 
@@ -396,9 +397,7 @@ class BrowserTest(DriveAppCase):
         page.goto(self.base + "/shipments")
         expect(page.get_by_text("Invented Person", exact=False)).to_be_visible()
         page.get_by_label("Main").get_by_role("link", name="Drives", exact=True).click()
-        page.get_by_text("More filters", exact=True).click()
-        page.get_by_label("Status", exact=True).select_option("released")
-        page.get_by_role("button", name="Find", exact=True).click()
+        page.get_by_role("link", name="Released", exact=True).click()
         expect(page.get_by_role("link", name="synthetic first", exact=True)).to_be_visible()
 
     def test_the_drive_page_menu_disclosures_and_retire_flow_at_phone_and_desktop_width(self):
@@ -663,9 +662,90 @@ class BrowserTest(DriveAppCase):
         page.get_by_text("Change place or ownership").click()
         page.get_by_label("Place", exact=True).select_option("SHELF")
         page.get_by_role("button", name="Save place and ownership").click()
+        page.set_viewport_size({"width": 1280, "height": 900})  # the phone row keeps to two lines
         page.goto(self.base + "/?q=SYN-EXC")
-        expect(page.get_by_text("SHELF", exact=True)).to_be_visible()
         expect(page.get_by_text("T6 owned", exact=True)).to_be_visible()
+        page.get_by_label("Place", exact=True).select_option("SHELF")
+        page.get_by_role("button", name="Find", exact=True).click()
+        expect(page).to_have_url(re.compile(r"office_location=SHELF"))
+        expect(
+            page.get_by_role("link", name="Synthetic exception master", exact=False)
+        ).to_be_visible()
+
+    def seed_table(self):
+        project = self.api.project("Synthetic table project")
+        alpha = self.api.add_drive(label="Synthetic alpha", serial="SYN-ALPHA")
+        beta = self.api.add_drive(label="Synthetic beta", serial="SYN-BETA")
+        self.api.receive(alpha, project, on="2026-11-02")
+        self.api.assign(alpha, project, "Synthetic reel", "master")
+        return alpha, beta
+
+    def test_the_search_box_has_focus_and_typing_swaps_the_table_and_the_address(self):
+        _, beta = self.seed_table()
+        page = self.page
+        page.goto(self.base + "/drives")
+        search = page.get_by_label("Search", exact=True)
+        expect(search).to_be_focused()
+        page.evaluate("window.sameDocument = true")
+        page.keyboard.type("alph")
+        expect(page.get_by_role("link", name="Synthetic beta", exact=True)).to_have_count(0)
+        expect(page.get_by_role("link", name="Synthetic alpha", exact=True)).to_be_visible()
+        expect(page).to_have_url(self.base + "/drives?q=alph")
+        self.assertTrue(page.evaluate("window.sameDocument"))
+        search.fill("")
+        expect(page.get_by_role("link", name="Synthetic beta", exact=True)).to_be_visible()
+        self.assertTrue(page.evaluate("window.sameDocument"))
+        # An exact serial typed or scanned opens that Drive.
+        page.keyboard.type("syn-beta")
+        expect(page).to_have_url(f"{self.base}/drive/{beta}")
+
+    def test_clicking_a_serial_copies_it_and_says_so(self):
+        self.seed_table()
+        self.page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        self.page.goto(self.base + "/drives")
+        self.page.get_by_role("button", name="SYN-ALPHA", exact=True).click()
+        expect(self.page.get_by_text("Copied", exact=True)).to_be_visible()
+        self.assertEqual(self.page.evaluate("navigator.clipboard.readText()"), "SYN-ALPHA")
+        expect(self.page.locator(".copied").first).to_have_text("")
+
+    def test_the_row_height_toggle_is_remembered(self):
+        self.seed_table()
+        page = self.page
+        page.goto(self.base + "/drives")
+        row = page.locator(".drives-table tbody tr").first
+        compact = page.get_by_role("button", name="Compact", exact=True)
+        comfortable = page.get_by_role("button", name="Comfortable", exact=True)
+        expect(comfortable).to_have_attribute("aria-pressed", "true")
+        self.assertAlmostEqual(box(row)["height"], 44, delta=1)
+        compact.click()
+        self.assertAlmostEqual(box(row)["height"], 36, delta=1)
+        self.assertEqual(page.evaluate("localStorage.getItem('drives.density')"), "compact")
+        page.reload()
+        expect(compact).to_have_attribute("aria-pressed", "true")
+        self.assertAlmostEqual(box(row)["height"], 36, delta=1)
+        comfortable.click()
+        page.reload()
+        self.assertAlmostEqual(box(row)["height"], 44, delta=1)
+
+    def test_the_drives_table_fits_at_phone_and_desktop_width(self):
+        self.seed_table()
+        self.api.add_drive(label="Synthetic long " + "x" * 120, serial="SYN-LONG-" + "9" * 80)
+        page = self.page
+        for width in (375, 1280):
+            page.set_viewport_size({"width": width, "height": 900})
+            page.goto(self.base + "/drives")
+            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width)
+        page.set_viewport_size({"width": 375, "height": 900})
+        page.goto(self.base + "/drives")
+        row = page.locator(".drives-table tbody tr").filter(has_text="Synthetic alpha")
+        label = box(row.get_by_role("link", name="Synthetic alpha", exact=True))
+        pill = box(row.locator(".pill"))
+        since = box(row.locator(".c-since"))
+        project = box(row.locator(".c-project"))
+        self.assertLess(abs(label["y"] - pill["y"]), 12)
+        self.assertGreater(since["y"], label["y"] + label["height"] - 1)
+        self.assertLess(abs(since["y"] - project["y"]), 12)
+        self.assertLess(box(row)["height"], 90)
 
     def test_a_write_made_while_the_api_is_down_is_queued_and_lands_once_after_recovery(self):
         page = self.page

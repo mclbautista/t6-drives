@@ -112,9 +112,9 @@ class PlaceAndOwnershipTests(CorrectionCase):
     def search_line(self, drive: str) -> str:
         html = self.text("/drives")
         found = re.search(
-            r"<li>\s*<div class=\"c-name\"><a class=\"c-id\" href=\"/drive/"
+            r"<tr>\s*<td class=\"c-drive\"><a class=\"c-id\" href=\"/drive/"
             + drive
-            + r"\">.*?</li>",
+            + r"\">.*?</tr>",
             html,
             re.DOTALL,
         )
@@ -125,6 +125,7 @@ class PlaceAndOwnershipTests(CorrectionCase):
         self,
     ):
         drive = self.api.add_drive(label="Synthetic shelf drive", ownership_known=False)
+        self.api.receive(drive, self.api.project("Synthetic shelf project"), on="2026-11-02")
         self.assertNotIn("T6 owned", self.search_line(drive))
         form = self.text(f"/drive/{drive}")
         self.assertIn('name="place"', form)

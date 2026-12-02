@@ -41,10 +41,9 @@ class InventoryTests(DriveAppCase):
         self.ids = [a, b, c]
         html = self.text("/drives")
         self.assertEqual(self.shown(), [a, b, c])
-        self.assertIn("Custody status: in custody", html)
-        self.assertIn("Custody status: released", html)
-        self.assertIn("Custody status: unknown", html)
-        self.assertIn("Serial: </span>SYNTH-A", html)
+        for status in ("In custody", "Released", "Unknown"):
+            self.assertIn(f">{status}</span>", html)
+        self.assertIn(">SYNTH-A</button>", html)
         self.assertIn("Serial to check: MAYBE-9", html)
         self.assertIn("Needs review", html)
 
@@ -71,10 +70,11 @@ class InventoryTests(DriveAppCase):
         self.api.legacy_assignment(c, "SYN")
         self.api.requests.clear()
         html = self.text("/drives")
-        rows = {d: html[html.index(f'href="/drive/{d}"') :].split("</li>")[0] for d in (a, b, c)}
-        for shown in ("Synthetic one", "A1", "master", "Synthetic two", "A2", "backup"):
+        rows = {d: html[html.index(f'href="/drive/{d}"') :].split("</tr>")[0] for d in (a, b, c)}
+        for shown in ("Synthetic one", "Synthetic two"):
             self.assertIn(shown, rows[a])
-        self.assertIn("Open Project use: none", rows[b])
+        self.assertNotIn("Synthetic one", rows[b])
+        self.assertNotIn("Synthetic two", rows[b])
         self.assertIn("SYN", rows[c])
         self.assertNotIn("Unresolved", rows[c])
         self.assertNotIn("/v1/drive/get", self.api.requests)
@@ -85,7 +85,9 @@ class InventoryTests(DriveAppCase):
         from t6.verbs import DriveUnassignInput
 
         self.api.write("drive_unassign", DriveUnassignInput, drive=a, assignment=1)
-        self.assertIn("Open Project use: none", self.text("/drives"))
+        html = self.text("/drives")
+        row = html[html.index(f'href="/drive/{a}"') :].split("</tr>")[0]
+        self.assertNotIn("Synthetic one", row)
 
     def test_project_filter_offers_the_registered_projects_from_the_api(self):
         one, two, *_ = self.seed()

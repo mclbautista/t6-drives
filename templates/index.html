@@ -1,47 +1,58 @@
 {% extends "base.html" %}
-{% from "_macros.html" import status_badge, review_chip %}
+{% from "_macros.html" import review_chip %}
 {% block title %}Drives{% endblock %}
 {% macro href(over) -%}
 {%- set pairs = dict(request.args.to_dict(), **over).items()|selectattr("1")|list -%}
 /drives{% if pairs %}?{% for k, v in pairs %}{{ k|urlencode }}={{ v|urlencode }}{% if not loop.last %}&amp;{% endif %}{% endfor %}{% endif %}
 {%- endmacro %}
+{% macro sort_head(key, name, numeric=false) -%}
+<th scope="col"{% if numeric %} class="num"{% endif %}{% if sort == key %} aria-sort="{{ 'descending' if direction == 'desc' else 'ascending' }}"{% endif %}><a class="sort" href="{{ href({'sort': key, 'dir': 'desc' if sort == key and direction == 'asc' else '', 'page': ''}) }}">{{ name }}</a></th>
+{%- endmacro %}
 {% block content %}
 {% set current = request.args.get("status", "") %}
 {% set reviewing = request.args.get("review", "") %}
 <div class="page-head">
-<h1>Drives</h1>
-<div class="actions"><a class="btn" href="/new">New Drive</a></div>
+<div class="title-block"><h1>Drives</h1></div>
+<div class="actions"><a class="btn btn--primary" href="/new">New Drive</a></div>
 </div>
-<form class="card search" action="/drives">
-<div class="field"><label for="f-q">Search</label><input id="f-q" name="q" value="{{ q }}"></div>
-<details><summary>More filters</summary><div class="filters">
-<div class="field"><label for="f-serial">Exact serial</label><input id="f-serial" name="serial" value="{{ request.args.get('serial', '') }}"></div>
-<div class="field"><label for="f-office">Office location</label><input id="f-office" name="office_location" value="{{ request.args.get('office_location', '') }}"></div>
-<div class="field"><label for="f-review">Review</label><select id="f-review" name="review"><option value="">All</option><option value="yes" {% if reviewing == "yes" %}selected{% endif %}>Needs review</option><option value="no" {% if reviewing == "no" %}selected{% endif %}>Not flagged</option></select></div>
-<div class="field"><label for="f-project">Project (open use)</label><select id="f-project" name="project"><option value="">All Projects</option>{% for p in projects %}<option value="{{ p.t6_id }}" {% if project == p.t6_id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></div>
-<div class="field"><label for="f-status">Status</label><select id="f-status" name="status" aria-label="Status"><option value="">All</option>{% for choice in ["unknown", "in custody", "released", "retired"] %}<option {% if status == choice %}selected{% endif %}>{{ choice }}</option>{% endfor %}</select></div>
-</div></details>
-<div class="form-actions"><button class="btn btn--primary">Find</button></div>
-</form>
-<div class="toolbar">
-<div class="chips" role="group" aria-label="Quick filters">
-<a class="chip chip--filter" href="{{ href({'status': '', 'page': ''}) }}"{% if not current %} aria-current="true"{% endif %}>All</a>
-{% for choice in ["unknown", "in custody", "released", "retired"] %}<a class="chip chip--filter" href="{{ href({'status': choice, 'page': ''}) }}"{% if current == choice %} aria-current="true"{% endif %}>{{ choice }}</a>{% endfor %}
+<form class="drives-filters" action="/drives" method="get" role="search" data-live-search>
+<div class="df-search"><label class="vh" for="f-q">Search</label><input id="f-q" name="q" type="search" value="{{ q }}" placeholder="Label, serial, person or place" autocomplete="off" autofocus></div>
+{% for name, value in (("status", current), ("review", reviewing), ("sort", sort), ("dir", direction if sort else ""), ("overdue", "1" if overdue else ""), ("serial", request.args.get("serial", ""))) %}{% if value %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endif %}{% endfor %}
+<div class="chips" role="group" aria-label="Status" id="drive-chips" data-live>
+<a class="chip chip--filter" href="{{ href({'status': '', 'overdue': '', 'page': ''}) }}"{% if not current and not overdue %} aria-current="true"{% endif %}>All</a>
+{% for choice, name in (("in custody", "In custody"), ("released", "Released"), ("unknown", "Unknown"), ("retired", "Retired")) %}<a class="chip chip--filter" href="{{ href({'status': choice, 'overdue': '', 'page': ''}) }}"{% if current == choice and not overdue %} aria-current="true"{% endif %}>{{ name }}</a>{% endfor %}
 <a class="chip chip--filter chip--filter-review" href="{{ href({'review': '' if reviewing == 'yes' else 'yes', 'page': ''}) }}"{% if reviewing == "yes" %} aria-current="true"{% endif %}>Needs review</a>
 </div>
-<p class="count">{% if total_pages > 1 %}Showing {{ start_index }}&ndash;{{ end_index }} of {{ total_drives }} Drives{% if filtered %} matching filters{% endif %}{% else %}{{ total_drives }} Drive{{ '' if total_drives == 1 else 's' }}{% if filtered %} shown{% endif %}{% endif %}</p>
+<div class="field df-select"><label class="vh" for="f-project">Project</label><select id="f-project" name="project"><option value="">Any Project</option>{% for p in projects %}<option value="{{ p.t6_id }}" {% if project == p.t6_id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></div>
+{% set place = request.args.get("office_location", "").strip() %}
+<div class="field df-select"><label class="vh" for="f-place">Place</label><select id="f-place" name="office_location"><option value="">Any place</option>{% for choice in places %}<option {% if place.casefold() == choice.casefold() %}selected{% endif %}>{{ choice }}</option>{% endfor %}{% if place and place.upper() not in places %}<option selected>{{ place }}</option>{% endif %}</select></div>
+<button class="btn">Find</button>
+<nav class="views" aria-label="Views" id="drive-views" data-live>
+<a href="{{ href({'status': 'released', 'overdue': '1', 'review': '', 'page': ''}) }}"{% if overdue %} aria-current="true"{% endif %}>{% if threshold %}Out more than {{ threshold }} days{% else %}Out too long{% endif %}</a>
+<a href="/drives?review=yes"{% if reviewing == "yes" and not current and not overdue and not q and not project %} aria-current="true"{% endif %}>Needs review</a>
+<a href="/drives?status=unknown"{% if current == "unknown" and not reviewing and not overdue and not q and not project %} aria-current="true"{% endif %}>Unknown status</a>
+</nav>
+</form>
+<div class="toolbar">
+<p class="count" id="drive-count" data-live>{% if total_pages > 1 %}Showing {{ start_index }}&ndash;{{ end_index }} of {{ total_drives }} Drives{% if filtered %} matching filters{% endif %}{% else %}{{ total_drives }} Drive{{ '' if total_drives == 1 else 's' }}{% if filtered %} shown{% endif %}{% endif %}</p>
+<div class="density" role="group" aria-label="Row height" hidden><button type="button" data-density="compact" aria-pressed="false">Compact</button><button type="button" data-density="comfortable" aria-pressed="true">Comfortable</button></div>
 </div>
+<div id="drive-results" data-live>
 {% if drives %}
-<div class="table-card">
-<div class="grid-head" aria-hidden="true"><span>Drive</span><span>Status</span><span>Open Project use</span></div>
-<ul class="drives">{% for d in drives %}<li>
-<div class="c-name"><a class="c-id" href="/drive/{{ d.id }}">{{ d.label or 'No label' }}</a>
-<span class="c-line">{% if d.serial %}<span class="serial"><span class="vh">Serial: </span>{{ d.serial }}</span>{% endif %}{% if d.suspected_serial %}<span class="serial serial--suspected">Serial to check: {{ d.suspected_serial }}</span>{% endif %}{% if not d.serial and not d.suspected_serial %}<span class="muted">No serial</span>{% endif %}</span>
-{% if d.open_assignments %}<span class="muted c-line">{% for a in d.open_assignments %}{{ display(a.project) }}{% if not loop.last %}, {% endif %}{% endfor %}</span>{% endif %}
-{% if d.description %}<span class="muted">{{ d.description }}</span>{% endif %}{% if d.office_location %}<span class="muted c-place">{{ d.office_location }}</span>{% endif %}</div>
-<div class="c-status">{{ status_badge(d.status) }}{% if d.ownership == 't6' %}<span class="chip">T6 owned</span>{% endif %}{% if d.holder %}<span class="muted c-holder">{{ d.holder }}</span>{% endif %}{% if d.needs_review %}{{ review_chip() }}{% endif %}</div>
-<div class="c-use"><span class="cell-label" aria-hidden="true">Open Project use</span>{% if d.open_assignments %}<span class="vh">Open Project use: </span>{% for a in d.open_assignments %}<span class="use"><span class="use-project">{{ display(a.project) }}</span> <span class="muted">({{ a.label or 'no label' }}, {{ a.role or 'unknown role' }}, from {{ a.start or 'unknown date' }})</span></span>{% endfor %}{% else %}<span class="muted"><span class="vh">Open Project use: none</span><span aria-hidden="true">None</span></span>{% endif %}</div>
-</li>{% endfor %}</ul>
+<div class="table-card drives-card">
+<table class="drives-table">
+<thead><tr>{{ sort_head("drive", "Drive") }}<th scope="col">Status</th><th scope="col">With / at</th>{{ sort_head("since", "Since", true) }}<th scope="col">Project</th></tr></thead>
+<tbody>
+{% for d in drives %}<tr>
+<td class="c-drive"><a class="c-id" href="/drive/{{ d.id }}">{{ d.label or 'No label' }}</a>
+{% if d.serial %}<button type="button" class="serial serial-copy" data-copy="{{ d.serial }}" title="Click to copy">{{ d.serial }}</button><span class="copied" aria-live="polite"></span>{% endif %}{% if d.suspected_serial %}<span class="serial serial--suspected">Serial to check: {{ d.suspected_serial }}</span>{% endif %}{% if not d.serial and not d.suspected_serial %}<span class="muted">No serial</span>{% endif %}</td>
+<td class="d-status"><span class="pill pill--{{ d.status|status_tone }}">{{ d.status|status_label }}</span>{% if d.needs_review %}{{ review_chip() }}{% endif %}{% if d.ownership == 't6' %}<span class="chip chip--own">T6 owned</span>{% endif %}</td>
+<td class="c-with{% if not (d.status == 'released' and d.holder) and not (d.status == 'in custody' and d.office_location) %} is-empty{% endif %}">{% if d.status == 'released' and d.holder %}{{ d.holder }}{% elif d.status == 'in custody' and d.office_location %}{{ d.office_location }}{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
+<td class="num c-since{% if not d.last_movement_on %} is-empty{% endif %}"{% if d.last_movement_on %} title="{{ d.last_movement_on|full_date }}"{% endif %}>{% if d.last_movement_on %}<span class="since-age" data-date="{{ d.last_movement_on|human_date }}">{{ d.last_movement_on|relative_age }}</span>{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
+<td class="c-project{% if not d.open_assignments %} is-empty{% endif %}">{% set names = [] %}{% for a in d.open_assignments %}{% set _ = names.append(display(a.project)|replace("Unresolved: ", "")) if display(a.project)|replace("Unresolved: ", "") not in names %}{% endfor %}{% if names %}{{ names|join(", ") }}{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
+</tr>{% endfor %}
+</tbody>
+</table>
 </div>
 {% if total_pages > 1 %}
 <nav class="pager" aria-label="Search pages">
@@ -53,8 +64,9 @@
 {% else %}
 <div class="card empty">
 <p class="empty-title">{% if filtered %}No Drives match these filters.{% else %}No Drives yet.{% endif %}</p>
-<p class="muted">{% if filtered %}Try fewer filters, or clear them to see every Drive.{% else %}Drives you add are listed here with their custody status and Project use.{% endif %}</p>
+<p class="muted">{% if filtered %}Try fewer filters, or clear them to see every Drive.{% else %}Drives you add are listed here with their custody status and Project.{% endif %}</p>
 {% if filtered %}<a class="btn" href="/drives">Clear filters</a>{% else %}<a class="btn btn--primary" href="/new">Add the first Drive</a>{% endif %}
 </div>
 {% endif %}
+</div>
 {% endblock %}

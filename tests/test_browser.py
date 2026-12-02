@@ -73,7 +73,7 @@ class BrowserTest(DriveAppCase):
             self.page.goto(self.base + "/")
             self.page.get_by_role("link", name="Projects", exact=True).click()
             expect(self.page.get_by_role("heading", name="Projects", exact=True)).to_be_visible()
-            for project in ("Unresolved: Synthetic violet", "Unresolved: Synthetic text project"):
+            for project in ("Synthetic violet", "Synthetic text project"):
                 self.page.get_by_role("link", name=project, exact=True).click()
                 expect(
                     self.page.get_by_text(

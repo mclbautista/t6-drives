@@ -34,6 +34,7 @@ from t6.vocabulary import DRIVE_ROLES
 from werkzeug.exceptions import HTTPException, NotFound
 
 import glossary
+import present
 from catalog import allow_manifest, register_catalog
 from custody import register_custody
 from forms import finish, new_key, notice, posted_key
@@ -181,10 +182,18 @@ def create_app(
             gateway.retry()
 
     app.jinja_env.filters["plain"] = glossary.plain
+    for helper in (
+        present.human_date,
+        present.full_date,
+        present.relative_age,
+        present.status_label,
+        present.status_tone,
+    ):
+        app.jinja_env.filters[helper.__name__] = helper
 
     @app.context_processor
     def plain_words():
-        return {"words": glossary}
+        return {"words": glossary, "text_only": gateway.project_is_text_only}
 
     @app.context_processor
     def practice_banner():
@@ -284,7 +293,13 @@ def create_app(
             if kind and (kind == "registered") != registered:
                 continue
             rows.append(
-                {**item, "key": ref["page_id"] or ref["text"], "name": name, "plain": plain}
+                {
+                    **item,
+                    "key": ref["page_id"] or ref["text"],
+                    "name": name,
+                    "plain": plain,
+                    "text_only": present.is_text_only(ref),
+                }
             )
 
         def newest_first(row: Mapping[str, Any]) -> tuple[float, str]:

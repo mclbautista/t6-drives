@@ -12,7 +12,7 @@
 <ul class="stack">
 {% for p in projects %}
 <li data-project="{{ p.key }}"><article class="card">
-<h2><a href="/projects/view?project={{ p.key|urlencode }}">{{ p.name }}</a></h2>
+<h2><a href="/projects/view?project={{ p.key|urlencode }}">{{ p.name }}</a>{% if p.text_only %} <span class="muted" title="Name from the sheet, not linked to a registered Project">(name only)</span>{% endif %}</h2>
 <p>Total <span data-count="total">{{ p.total }}</span> · In-house <span data-count="in_house">{{ p.in_house }}</span> · Released <span data-count="released">{{ p.released }}</span></p>
 </article></li>
 {% else %}<li class="empty-note">{% if filtered %}No Projects match.{% else %}No Projects with Drives.{% endif %}</li>{% endfor %}

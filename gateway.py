@@ -38,6 +38,7 @@ from t6.verbs import (
     Refused,
 )
 
+import present
 from glossary import PROJECT_USE
 from outbox import Outbox
 
@@ -169,15 +170,22 @@ class Gateway:
         return self._project_cache()[0]
 
     def project_display(self, ref: Mapping[str, Any] | None) -> str:
-        """A Project reference as the screens show it: its name from the API, or the text an import left."""
+        """A Project reference as the screens show it: its name from the API, or the text an import left.
+
+        Text with no registered Project shows as plain text; `project_is_text_only` says which it is.
+        """
         if ref is None or (ref["page_id"] is None and ref["text"] is None):
             return "Unknown Project"
         if ref["text"] is not None:
-            return "Unresolved: " + ref["text"]
+            return str(ref["text"])
         found = self._project_cache()[1].get(ref["page_id"])
         if found is None:
             return "Unknown Project"
         return str(found["name"])
+
+    def project_is_text_only(self, ref: Mapping[str, Any] | None) -> bool:
+        """Whether the reference is only text from the sheet, so a page can mark it as not linked."""
+        return present.is_text_only(ref)
 
     def _send(self, method: str, values: dict[str, Any], key: str) -> Outcome | Unavailable:
         """The verb's preview, then its confirm, both under `key`: sending it again is the same write."""

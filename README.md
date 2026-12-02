@@ -65,10 +65,10 @@ Who acts is the Person the API secret is bound to; the app sends no actor. Proje
 uv pip install --python .venv/bin/python -r requirements-dev.lock
 .venv/bin/python -m playwright install chromium
 .venv/bin/python -m unittest discover -s tests -v
-.venv/bin/python -m compileall -q app.py gateway.py forms.py outbox.py custody.py catalog.py shipments.py reload.py runtime.py glossary.py tools tests
+.venv/bin/python -m compileall -q app.py gateway.py forms.py outbox.py custody.py catalog.py shipments.py reload.py runtime.py glossary.py present.py tools tests
 .venv/bin/mypy
-.venv/bin/ruff check app.py gateway.py forms.py outbox.py custody.py catalog.py shipments.py reload.py runtime.py glossary.py tools tests
-.venv/bin/ruff format --check app.py gateway.py forms.py outbox.py custody.py catalog.py shipments.py reload.py runtime.py glossary.py tools tests
+.venv/bin/ruff check app.py gateway.py forms.py outbox.py custody.py catalog.py shipments.py reload.py runtime.py glossary.py present.py tools tests
+.venv/bin/ruff format --check app.py gateway.py forms.py outbox.py custody.py catalog.py shipments.py reload.py runtime.py glossary.py present.py tools tests
 .venv/bin/python -m build
 ```
 

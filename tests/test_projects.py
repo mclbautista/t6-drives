@@ -334,7 +334,7 @@ class ProjectSearchTests(DriveAppCase):
     def test_search_finds_a_project_by_part_of_its_name_in_any_case(self):
         self.build()
         self.assertEqual(self.names("?q=ALPH"), ["Synthetic alpha"])
-        self.assertEqual(self.names("?q=text"), ["Unresolved: Synthetic text project"])
+        self.assertEqual(self.names("?q=text"), ["Synthetic text project"])
         self.assertEqual(self.names("?q=nothing-like-this"), [])
         self.assertIn("No Projects match", self.text("/projects?q=nothing-like-this"))
         self.assertEqual(len(self.names("?q=synthetic")), 3)
@@ -357,46 +357,44 @@ class ProjectSearchTests(DriveAppCase):
 
     def test_filters_narrow_the_list_and_combine(self):
         self.build()
-        self.assertEqual(self.names("?out=1"), ["Unresolved: Synthetic violet"])
+        self.assertEqual(self.names("?out=1"), ["Synthetic violet"])
         self.assertEqual(self.names("?kind=registered"), ["Synthetic alpha"])
         self.assertEqual(
             sorted(self.names("?kind=name_only")),
-            ["Unresolved: Synthetic text project", "Unresolved: Synthetic violet"],
+            ["Synthetic text project", "Synthetic violet"],
         )
-        self.assertEqual(self.names("?kind=name_only&out=1"), ["Unresolved: Synthetic violet"])
+        self.assertEqual(self.names("?kind=name_only&out=1"), ["Synthetic violet"])
         self.assertEqual(self.names("?kind=registered&out=1"), [])
-        self.assertEqual(
-            self.names("?kind=name_only&q=text"), ["Unresolved: Synthetic text project"]
-        )
+        self.assertEqual(self.names("?kind=name_only&q=text"), ["Synthetic text project"])
 
     def test_sorts_order_the_list_as_named(self):
         self.build()
-        plain = lambda query: [n.removeprefix("Unresolved: ") for n in self.names(query)]
         self.assertEqual(self.names(), self.names("?sort=latest"))
         self.assertEqual(
-            plain("?sort=az"), ["Synthetic alpha", "Synthetic text project", "Synthetic violet"]
+            self.names("?sort=az"),
+            ["Synthetic alpha", "Synthetic text project", "Synthetic violet"],
         )
         self.assertEqual(
-            plain("?sort=total"), ["Synthetic alpha", "Synthetic violet", "Synthetic text project"]
+            self.names("?sort=total"),
+            ["Synthetic alpha", "Synthetic violet", "Synthetic text project"],
         )
-        self.assertEqual(plain("?sort=out")[0], "Synthetic violet")
+        self.assertEqual(self.names("?sort=out")[0], "Synthetic violet")
 
     def test_latest_movement_is_the_default_sort_newest_first_with_no_movement_last(self):
         self.build()
         # Alpha goes out on a recording post: a movement on 2026-11-20, newer than violet's 2026-11-03.
         self.api.capture("OUT\nSYN-ALPHA-0\nR: Invented Courier", day="2026-11-20")
-        plain = lambda query: [n.removeprefix("Unresolved: ") for n in self.names(query)]
         self.assertEqual(
-            plain(""), ["Synthetic alpha", "Synthetic violet", "Synthetic text project"]
+            self.names(""), ["Synthetic alpha", "Synthetic violet", "Synthetic text project"]
         )
-        self.assertEqual(plain(""), plain("?sort=latest"))
+        self.assertEqual(self.names(""), self.names("?sort=latest"))
         self.assertIn('value="latest" selected', self.text("/projects"))
         self.assertIn("Latest movement", self.text("/projects"))
 
     def test_the_other_sorts_still_work_beside_the_default(self):
         self.build()
         self.assertEqual(
-            [n.removeprefix("Unresolved: ") for n in self.names("?sort=az")],
+            self.names("?sort=az"),
             ["Synthetic alpha", "Synthetic text project", "Synthetic violet"],
         )
 

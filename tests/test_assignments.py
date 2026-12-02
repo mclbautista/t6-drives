@@ -107,7 +107,9 @@ class AssignmentTests(DriveAppCase):
     def test_an_assignment_with_project_text_only_is_shown_and_can_be_ended_by_its_number(self):
         self.api.legacy_assignment(self.drive, "SYN")
         html = self.text(self.page)
-        self.assertIn("Unresolved: SYN", html)
+        self.assertIn("SYN", html)
+        self.assertNotIn("Unresolved", html)
+        self.assertIn("(name only)", html)
         self.assertIn("Label: legacy", html)
         self.assertEqual(html.count("End Project use</button>"), 1)
         self.assertNotIn('name="project" value=', html)

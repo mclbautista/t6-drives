@@ -75,7 +75,8 @@ class InventoryTests(DriveAppCase):
         for shown in ("Synthetic one", "A1", "master", "Synthetic two", "A2", "backup"):
             self.assertIn(shown, rows[a])
         self.assertIn("Open Project use: none", rows[b])
-        self.assertIn("Unresolved: SYN", rows[c])
+        self.assertIn("SYN", rows[c])
+        self.assertNotIn("Unresolved", rows[c])
         self.assertNotIn("/v1/drive/get", self.api.requests)
         self.assertEqual(self.api.requests.count("/v1/drive/list"), 1)
 

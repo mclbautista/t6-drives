@@ -32,6 +32,7 @@ BANNED = (
     "promote",
     "outbox",
     "[person",
+    "unresolved:",
 )
 
 
@@ -313,7 +314,7 @@ class GlossaryTests(PlainPageCase):
                 "Retire",
             ),
         )
-        for word in BANNED[:-1]:
+        for word in BANNED:
             self.assertNotIn(word, " ".join(glossary.PLAIN.values()).lower())
 
     def test_a_queued_write_waits_on_a_page_with_plain_words(self):

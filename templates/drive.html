@@ -36,7 +36,7 @@
 <h2>{{ words.PROJECT_USE }} history</h2>
 <p class="muted">Project use is which Project a Drive is used for, not where the Drive is.</p>
 {% if assignments %}<ul class="assignments">{% for a in assignments %}<li data-assignment-id="{{ a.number }}" class="{{ 'is-open' if a.open else 'is-ended' }}">
-<div class="a-main"><strong class="a-project">{{ display(a.project) }}</strong><span class="meta">Label: {{ a.label or 'Unknown' }}</span><span class="meta">Role: {{ a.role or 'Unknown' }}</span></div>
+<div class="a-main"><strong class="a-project">{{ display(a.project) }}</strong>{% if text_only(a.project) %}<span class="muted" title="Name from the sheet, not linked to a registered Project">(name only)</span>{% endif %}<span class="meta">Label: {{ a.label or 'Unknown' }}</span><span class="meta">Role: {{ a.role or 'Unknown' }}</span></div>
 <div class="a-dates"><span class="meta">Start: {{ a.start or 'Unknown' }}</span><span class="meta">End: {{ a.end or 'Open' }}</span></div>
 {% if a.remarks %}<p class="a-remarks">{{ a.remarks }}</p>{% endif %}
 {% if a.open %}<form class="inline" method="post" action="/drive/{{ d.id }}/assignments/{{ a.number }}/end">{% include "_hidden.html" %}<label for="end-{{ a.number }}">End date</label><input id="end-{{ a.number }}" name="end" type="date" required><button class="btn">End Project use</button></form>{% endif %}

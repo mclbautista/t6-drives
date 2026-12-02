@@ -39,6 +39,7 @@ SYSTEM = (
     "promote",
     "outbox",
     "[person",
+    "unresolved:",
 )
 
 # What the verbs are called to the person, for the page that lists writes waiting to be sent.

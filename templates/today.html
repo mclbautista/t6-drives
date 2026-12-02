@@ -12,7 +12,6 @@
 <h1>Today</h1>
 <div class="actions"><a class="btn" href="/custody/receive">Record custody</a><a class="btn btn--primary" href="/shipments/new">Release drives</a></div>
 </div>
-{% if flash %}<p role="status">{{ flash }}</p>{% endif %}
 <p class="today-summary"><span class="stat"><b>{{ approvals }}</b> to approve</span><span class="stat"><b>{{ fixes }}</b> to fix</span><span class="stat"><b>{{ overdue }}</b> overdue</span>{% if not all_clear and report %}<span class="muted">Last import {{ ago(report.at) }}</span>{% endif %}</p>
 
 {% if all_clear %}
@@ -25,7 +24,7 @@
 <h2>Approve posts <span class="count">{{ approvals }}</span></h2>
 <p class="muted small">Pick what each post is. Skip means leave it waiting; you can choose later.</p>
 <ul class="q-list">{% for c in approvals_list %}
-<li class="q-row{% if not c.photo_reference %} q-row--bare{% endif %}" data-capture="{{ c.capture }}" data-item="{{ c.item }}">
+<li id="item-approve-{{ c.capture }}-{{ c.item }}" tabindex="-1" class="q-row{% if not c.photo_reference %} q-row--bare{% endif %}" data-capture="{{ c.capture }}" data-item="{{ c.item }}">
 {% if c.photo_reference %}<a class="q-thumb" href="/captures/{{ c.photo_reference }}/photo"><img class="capture-photo" src="/captures/{{ c.photo_reference }}/photo" width="48" height="48" alt="Photo from the post" loading="lazy"></a>{% endif %}
 <div class="q-main">
 <p class="q-title"><span class="dir">{{ c.direction }}</span> {{ c.text|plain }}{% if c.recipient %} <span class="muted">&rarr; {{ c.recipient|plain }}</span>{% endif %}</p>
@@ -48,7 +47,7 @@
 {% for group in movement_groups %}<div class="q-group">
 {% set n = group.movements|length %}{% if group.name and n > 1 %}<form class="inline q-batch" method="post" action="/movements/project">{% include "_hidden.html" %}{% for m in group.movements %}<input type="hidden" name="movement" value="{{ m.id }}">{% endfor %}<span>{{ group.name }}: {{ n }} movements share this sheet Project name</span>{{ picker("batch-" ~ loop.index) }}<button class="btn btn--primary btn--sm">Set Project for all {{ n }}</button></form>{% endif %}
 <ul class="q-list">{% for m in group.movements %}
-<li class="q-row{% if not m.capture %} q-row--bare{% endif %}" data-item="project" data-movement="{{ m.id }}">
+<li id="item-fix-{{ m.id }}" tabindex="-1" class="q-row{% if not m.capture %} q-row--bare{% endif %}" data-item="project" data-movement="{{ m.id }}">
 {% include "_movement_photo.html" %}
 <div class="q-main"><p class="todo-sentence">The {{ m.direction }} of {{ m.label or "a Drive without a label" }} on {% if m.on %}{{ m.on|human_date }}{% else %}an unknown date{% endif %} has no Project.</p>
 <p class="muted small">Person: {{ m.person or 'Unknown' }} &middot; Place: {{ m.place or 'Unknown' }}</p></div>

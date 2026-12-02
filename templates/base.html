@@ -35,6 +35,7 @@
 </div>
 </header>
 <main id="main" class="wrap" tabindex="-1">
+{% include "_status.html" %}
 {% block content %}{% endblock %}
 </main>
 <script>
@@ -310,6 +311,19 @@ releaseAndReceive();
   }
 })();
 /* End Drives list */
+/* Next item focus: after an action the address ends in #item-..., the next row to work on. Enhancement only: the
+   fragment alone moves the view and the :target outline marks the row without it. */
+(function () {
+  function focusTarget() {
+    var id = decodeURIComponent((location.hash || "").slice(1));
+    if (id.indexOf("item-") !== 0) return;
+    var row = document.getElementById(id);
+    if (row && row.focus) row.focus({ preventScroll: false });
+  }
+  focusTarget();
+  window.addEventListener("hashchange", focusTarget);
+})();
+/* End next item focus */
 
 /* ---- Command bar: jump anywhere with Cmd/Ctrl+K. Enhancement only: the header search form works without it. ---- */
 function commandBar() {

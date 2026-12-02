@@ -2,10 +2,10 @@
 
 from collections.abc import Callable
 
-from flask import Flask, redirect, render_template, request, session
+from flask import Flask, redirect, render_template, request
 from t6.verbs import Done, DriveReloadReportInput, Outcome, Preview, Refused
 
-from forms import new_key, notice, posted_key
+from forms import new_key, notice, posted_key, set_status
 from gateway import Gateway, describe
 
 BACK = ("/", "Today")
@@ -64,7 +64,7 @@ def register_reload(app: Flask, gateway: Gateway, csrf: Callable[[], str]) -> No
             return refusal(outcome)
         result = outcome.result
         rows, drives = result["rows_read"], result["drives"]
-        session["flash"] = (
+        set_status(
             f"Reloaded: {rows} row{'' if rows == 1 else 's'} read, "
             f"{drives} Drive{'' if drives == 1 else 's'}, "
             f"{result['exceptions']} not loaded."

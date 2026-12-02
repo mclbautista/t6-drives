@@ -112,7 +112,7 @@ class PlaceAndOwnershipTests(CorrectionCase):
     def search_line(self, drive: str) -> str:
         html = self.text("/drives")
         found = re.search(
-            r"<tr>\s*<td class=\"c-drive\"><a class=\"c-id\" href=\"/drive/"
+            r"<tr>\s*<td class=\"c-check\">.*?</td>\s*<td class=\"c-drive\"><a class=\"c-id\" href=\"/drive/"
             + drive
             + r"\">.*?</tr>",
             html,

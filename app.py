@@ -39,7 +39,7 @@ from werkzeug.exceptions import HTTPException, NotFound
 import glossary
 import present
 from catalog import allow_manifest, register_catalog
-from custody import register_custody
+from custody import register_custody, results_page, write_each
 from forms import finish, new_key, notice, posted_key
 from gateway import ApiRefused, ApiUnavailable, Gateway, Queued, describe
 from movement_photos import PhotoRefused, allow_photo, chosen_photo, register_photos, send_photo
@@ -475,6 +475,9 @@ def create_app(
             threshold=threshold,
             projects=gateway.projects(),
             display=gateway.project_display,
+            csrf=csrf(),
+            new_key=new_key,
+            today=date.today().isoformat(),
         )
 
     def exact_scan(text: str) -> str | None:
@@ -677,6 +680,11 @@ def create_app(
             project_options=options,
             extra_project=extra,
             filtered=any(value is not None for value in filters.values()),
+            projects=gateway.projects(),
+            places=PLACES,
+            csrf=csrf(),
+            new_key=new_key,
+            today=date.today().isoformat(),
         )
 
     def facts(form: Mapping[str, str]) -> dict[str, Any]:
@@ -860,6 +868,60 @@ def create_app(
             return notice(error, back)
 
         return finish(outcome, lambda done: back, again)
+
+    # ---- Batch: act on the Drives selected in a table ----
+    def selected_drives() -> list[str]:
+        return list(dict.fromkeys(request.form.getlist("drive_id")))
+
+    def nothing_selected(back: str):
+        return notice("Select at least one Drive.", back, "Drives"), 400
+
+    @app.post("/drives/batch/release")
+    def batch_release():
+        """Release opens the shipment form with the selected Drives added; nothing is written here."""
+        chosen = selected_drives()
+        if not chosen:
+            return nothing_selected("/drives")
+        return redirect("/shipments/new?" + urlencode([("drive", d) for d in chosen]), code=303)
+
+    @app.post("/drives/batch/receive")
+    def batch_receive():
+        chosen = selected_drives()
+        if not chosen:
+            return nothing_selected("/drives")
+        form = request.form
+        key = posted_key(form)
+
+        def values_for(drive_id: str) -> dict[str, Any]:
+            values: dict[str, Any] = {"drive": drive_id, "project": form.get("project", "").strip()}
+            if form.get("on", "").strip():
+                values["on"] = form["on"].strip()
+            return values
+
+        # The same writes, and the same keys, as Record custody makes for a pile of Drives.
+        results = write_each(gateway, "drive_receive", chosen, values_for, key, form)
+        return results_page(results, title="Custody recorded")
+
+    @app.post("/drives/batch/place")
+    def batch_place():
+        chosen = selected_drives()
+        if not chosen:
+            return nothing_selected("/drives")
+        form = request.form
+        place = form.get("place", KEEP)
+        if place not in ("", *PLACES):
+            return notice("Choose TABLE, CABINET, SHELF, BOX or no place.", "/drives"), 400
+        key = posted_key(form)
+
+        def values_for(drive_id: str) -> dict[str, Any]:
+            version = form.get("version." + drive_id, "").strip() or None
+            return {"drive": drive_id, "office_location": place, "expected_version": version}
+
+        # The same write as the Drive page's place form, with a key of its own for each Drive.
+        results = write_each(
+            gateway, "drive_edit", chosen, values_for, key, form, lambda d: "place:" + d
+        )
+        return results_page(results, title="Place set")
 
     @app.post("/drive/<drive_id>/assignments")
     def add_assignment(drive_id):

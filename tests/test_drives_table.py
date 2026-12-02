@@ -74,9 +74,9 @@ class ColumnTests(TableCase):
                 re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", " ", t))).strip()
                 for t in re.findall(r"<th\b[^>]*>(.*?)</th>", head.group(1), re.DOTALL)
             ],
-            ["Drive", "Status", "With / at", "Since", "Project"],
+            ["", "Drive", "Status", "With / at", "Since", "Project"],  # "" is the selection column
         )
-        by_id = {i: cells(r) for r in rows(html) for i in self.ids if f'href="/drive/{i}"' in r}
+        by_id = {i: cells(r)[1:] for r in rows(html) for i in self.ids if f'href="/drive/{i}"' in r}
 
         def plain(row):  # the status cell may carry a "T6 owned" tag after the pill
             return [row[0], row[1].removesuffix(" T6 owned"), *row[2:]]

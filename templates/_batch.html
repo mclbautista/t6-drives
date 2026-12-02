@@ -1,0 +1,19 @@
+{# Batch: a checkbox for each row, and a bar that acts on the checked ones. The checkboxes sit in the table and join this form by its id, so the bar and its buttons are plain form posts without JavaScript. #}
+{% macro row_check(drive, label, version="") -%}
+<input type="checkbox" class="row-check" name="drive_id" value="{{ drive }}" form="batch-form" aria-label="Select {{ label }}"><input type="hidden" name="label.{{ drive }}" value="{{ label }}" form="batch-form">{% if version %}<input type="hidden" name="version.{{ drive }}" value="{{ version }}" form="batch-form">{% endif %}
+{%- endmacro %}
+{% macro select_all(what) -%}
+<input type="checkbox" class="row-check" data-select-all hidden aria-label="Select every {{ what }} shown">
+{%- endmacro %}
+{% macro batch_bar(csrf, key, projects, places, today) -%}
+{# Batch #}
+<form id="batch-form" method="post" action="/drives/batch/receive" class="batch" data-batch-bar>
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ key }}"><input type="hidden" name="on" value="{{ today }}">
+<strong class="batch-count" aria-live="polite" data-batch-count>Selected rows</strong>
+<span class="spacer"></span>
+<button class="btn btn--primary btn--sm" formaction="/drives/batch/release">Release…</button>
+<span class="batch-group"><label class="vh" for="batch-project">Project to receive into</label><select id="batch-project" name="project">{% for p in projects %}<option value="{{ p.t6_id }}">{{ p.name }}</option>{% endfor %}</select><button class="btn btn--sm">Receive</button></span>
+<span class="batch-group"><label class="vh" for="batch-place">Place to set</label><select id="batch-place" name="place"><option value="">No place</option>{% for choice in places %}<option>{{ choice }}</option>{% endfor %}</select><button class="btn btn--sm" formaction="/drives/batch/place">Set place…</button></span>
+<button type="button" class="btn btn--sm" data-batch-clear>Clear <span class="kbd">Esc</span></button>
+</form>
+{%- endmacro %}

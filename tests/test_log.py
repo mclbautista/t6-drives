@@ -61,7 +61,17 @@ class MovementTableTests(LogCase):
         names = re.findall(r"<th[^>]*>(.*?)</th>", head.group(0))
         self.assertEqual(
             [re.sub(r"<[^>]+>", "", n).strip() for n in names],
-            ["Date", "Direction", "Drive", "Person", "Project", "Place", "Photo", "Actions"],
+            [
+                "",
+                "Date",
+                "Direction",
+                "Drive",
+                "Person",
+                "Project",
+                "Place",
+                "Photo",
+                "Actions",
+            ],  # "" is the selection column,
         )
         body = rows(html)
         self.assertEqual(len(body), 3)

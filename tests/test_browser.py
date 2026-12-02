@@ -249,7 +249,7 @@ class BrowserTest(DriveAppCase):
         for width in (375, 1280):
             self.page.set_viewport_size({"width": width, "height": 900})
             self.page.goto(self.base + "/drives")
-            expect(self.page.locator("main input:visible")).to_have_count(1)
+            expect(self.page.locator("main input:visible:not(.row-check)")).to_have_count(1)
             self.page.get_by_label("Search", exact=True).fill("phone master")
             self.page.get_by_role("button", name="Find", exact=True).click()
             expect(
@@ -746,6 +746,124 @@ class BrowserTest(DriveAppCase):
         self.assertGreater(since["y"], label["y"] + label["height"] - 1)
         self.assertLess(abs(since["y"] - project["y"]), 12)
         self.assertLess(box(row)["height"], 90)
+
+    def test_selecting_rows_shows_a_sticky_bar_that_counts_clears_and_releases(self):
+        self.release_drives()
+        for number in range(25):  # more rows than fit, so the bar has to stay in view
+            self.api.add_drive(label=f"synthetic filler {number:02}", serial=f"SYN-F{number:02}")
+        page = self.page
+        bar = page.locator("[data-batch-bar]")
+        for width in (375, 1280):
+            page.set_viewport_size({"width": width, "height": 700})
+            page.goto(self.base + "/drives")
+            expect(bar).to_be_hidden()
+            page.get_by_label("Select synthetic first").check()
+            expect(bar).to_be_visible()
+            expect(page.locator("[data-batch-count]")).to_have_text("1 selected")
+            row = page.locator(".drives-table tbody tr").filter(has_text="synthetic first")
+            self.assertNotEqual(
+                row.evaluate("e => getComputedStyle(e).backgroundColor"),
+                page.locator(".drives-table tbody tr")
+                .filter(has_text="synthetic third")
+                .evaluate("e => getComputedStyle(e).backgroundColor"),
+            )
+            if width > 640:  # the header row, and its select-all box, is not shown on a phone
+                page.get_by_label("Select every Drive shown").check()
+                expect(page.locator("[data-batch-count]")).to_have_text("28 selected")
+                page.get_by_label("Select every Drive shown").uncheck()
+                expect(bar).to_be_hidden()
+            page.get_by_label("Select synthetic first").check()
+            page.get_by_label("Select synthetic third").check()
+            self.assertAlmostEqual(box(bar)["y"] + box(bar)["height"], 700, delta=2)  # sticky
+            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width)
+            bar.get_by_role("button", name="Clear").click()
+            expect(bar).to_be_hidden()
+            expect(page.get_by_label("Select synthetic first")).not_to_be_checked()
+            page.get_by_label("Select synthetic first").check()
+            page.keyboard.press("Escape")
+            expect(bar).to_be_hidden()
+        page.get_by_label("Select synthetic second").check()
+        page.get_by_label("Select synthetic third").check()
+        page.get_by_role("button", name="Release…").click()
+        expect(page.get_by_role("heading", name="Release drives")).to_be_visible()
+        expect(page.locator("[data-chips] li")).to_have_count(2)
+        expect(page.locator("[data-chips]")).to_contain_text("synthetic second")
+        expect(page.locator("[data-chips]")).to_contain_text("synthetic third")
+
+    def test_the_selection_survives_a_live_search_for_the_rows_still_shown(self):
+        self.release_drives()
+        page = self.page
+        page.goto(self.base + "/drives")
+        page.get_by_label("Select synthetic first").check()
+        page.get_by_label("Select synthetic second").check()
+        page.get_by_label("Search").fill("synthetic fir")
+        expect(page.locator(".drives-table tbody tr")).to_have_count(1)
+        expect(page.get_by_label("Select synthetic first")).to_be_checked()
+        expect(page.locator("[data-batch-count]")).to_have_text("1 selected")
+
+    def test_batch_set_place_and_receive_show_each_drives_result_at_phone_and_desktop_width(self):
+        self.release_drives()
+        page = self.page
+        for width in (375, 1280):
+            page.set_viewport_size({"width": width, "height": 800})
+            page.goto(self.base + "/drives")
+            page.get_by_label("Select synthetic first").check()
+            page.get_by_label("Select synthetic second").check()
+            page.get_by_label("Place to set").select_option("SHELF")
+            page.get_by_role("button", name="Set place…").click()
+            expect(page.get_by_role("heading", name="Place set")).to_be_visible()
+            expect(page.locator("[data-results] li")).to_have_count(2)
+            expect(page.get_by_text("Done", exact=True)).to_have_count(2)
+            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width)
+        self.assertEqual(
+            sorted(d["office_location"] for d in self.api.drives() if d["office_location"]),
+            ["SHELF", "SHELF"],
+        )
+        page.goto(self.base + "/drives")
+        page.get_by_label("Select synthetic first").check()
+        page.get_by_label("Select synthetic third").check()
+        page.get_by_label("Project to receive into").select_option(self.project)
+        page.get_by_role("button", name="Receive", exact=True).click()
+        expect(page.get_by_role("heading", name="Custody recorded")).to_be_visible()
+        expect(page.get_by_text("Done", exact=True)).to_have_count(2)
+        page.goto(self.base + "/drives")
+        page.get_by_label("Select synthetic first").check()
+        page.get_by_label("Select synthetic second").check()
+        page.get_by_label("Project to receive into").select_option(self.project)
+        page.get_by_role("button", name="Receive", exact=True).click()
+        expect(page.get_by_text("Done", exact=True)).to_have_count(1)  # second; first is in custody
+        expect(page.get_by_text("Refused", exact=True)).to_have_count(1)
+
+    def test_the_log_has_the_same_selection_and_bar(self):
+        self.release_drives()
+        self.api.capture("OUT\nSYN-FIRST\nR: Invented Courier")
+        self.api.capture("IN\nSYN-FIRST\nR: Invented Courier", message=2)
+        page = self.page
+        page.goto(self.base + "/log")
+        expect(page.locator("[data-batch-bar]")).to_be_hidden()
+        page.get_by_label("Select every movement shown").check()
+        expect(page.locator("[data-batch-count]")).to_have_text("1 selected")  # one Drive, two rows
+        expect(page.locator("tr[data-movement] .row-check:checked")).to_have_count(2)
+        page.get_by_role("button", name="Release…").click()
+        expect(page.locator("[data-chips] li")).to_have_count(1)
+
+    def test_without_javascript_the_checkboxes_and_the_bar_post_as_a_plain_form(self):
+        self.release_drives()
+        context = self.new_context(java_script_enabled=False)
+        self.addCleanup(context.close)
+        page = context.new_page()
+        page.goto(self.base + "/drives")
+        expect(page.locator("[data-batch-bar]")).to_be_visible()
+        expect(page.locator("[data-select-all]")).to_be_hidden()
+        page.get_by_label("Select synthetic first").check()
+        page.get_by_label("Select synthetic third").check()
+        page.get_by_label("Place to set").select_option("BOX")
+        page.get_by_role("button", name="Set place…").click()
+        expect(page.get_by_text("Done", exact=True)).to_have_count(2)
+        page.get_by_role("link", name="Back to Drives").click()
+        page.get_by_label("Select synthetic second").check()
+        page.get_by_role("button", name="Release…").click()
+        expect(page.locator("[data-chips] li")).to_have_count(1)
 
     def test_a_write_made_while_the_api_is_down_is_queued_and_lands_once_after_recovery(self):
         page = self.page

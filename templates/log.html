@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_macros.html" import person_picker %}
+{% from "_batch.html" import row_check, select_all, batch_bar %}
 {% block title %}Log{% endblock %}
 {% block content %}
 <div class="page-head"><h1>Log</h1><div class="actions"><a class="btn btn--primary" href="/shipments/new">Release drives</a><a class="btn" href="/custody/receive">Record custody</a></div></div>
@@ -35,10 +36,11 @@
 </form>
 {% set corrected_by = {} %}{% for m in movements if m.corrects %}{% set _ = corrected_by.update({m.corrects: m.id}) %}{% endfor %}
 <div class="table-scroll log-scroll"><table class="data data--compact log-table">
-<thead><tr><th scope="col">Date</th><th scope="col">Direction</th><th scope="col">Drive</th><th scope="col">Person</th><th scope="col">Project</th><th scope="col">Place</th><th scope="col">Photo</th><th scope="col"><span class="vh">Actions</span></th></tr></thead>
+<thead><tr><th scope="col" class="c-check">{{ select_all("movement") }}</th><th scope="col">Date</th><th scope="col">Direction</th><th scope="col">Drive</th><th scope="col">Person</th><th scope="col">Project</th><th scope="col">Place</th><th scope="col">Photo</th><th scope="col"><span class="vh">Actions</span></th></tr></thead>
 <tbody>
 {% for m in movements %}
 <tr id="m-{{ m.id }}" data-movement="{{ m.id }}">
+<td class="c-check">{% if m.drive %}{{ row_check(m.drive, m.label or "Drive without a label") }}{% endif %}</td>
 <td class="c-date">{% if m.on %}<span title="{{ m.on|full_date }}">{{ m.on|human_date }}</span><span class="on-print"> ({{ m.on|full_date }})</span>{% else %}<span class="muted">Undated</span>{% endif %}</td>
 <td>{% if m.direction == 'OUT' %}<span class="dir dir--out">↗ OUT</span>{% elif m.direction == 'IN' %}<span class="dir dir--in">↙ IN</span>{% else %}<span class="dir">{{ m.direction }}</span>{% endif %}</td>
 <td>{% if m.drive %}<a href="/drive/{{ m.drive }}">{{ m.label or "Drive without a label" }}</a>{% else %}<span>{{ m.label or 'Unknown label' }}</span> <span class="chip chip--review">Unmatched</span>{% endif %}
@@ -50,8 +52,9 @@
 <td>{% if m.photo == 'upload' %}<a class="photo-mark" href="/movements/{{ m.id }}"><span aria-hidden="true">📷</span><span class="vh">Photo of this movement</span></a>{% elif m.capture %}<a class="photo-mark" href="/captures/{{ m.capture }}/photo"><span aria-hidden="true">📷</span><span class="vh">Photo posted with this movement</span></a>{% endif %}</td>
 <td class="c-menu"><details class="row-menu"><summary aria-label="More for this entry"><span aria-hidden="true">⋯</span></summary><div class="menu-list">{% if m.id not in corrected_by %}<a href="/movements/{{ m.id }}/correct">Correct this entry</a>{% endif %}<a href="/movements/{{ m.id }}">Photo</a></div></details></td>
 </tr>
-{% else %}<tr><td colspan="8" class="empty-note">No movements match.</td></tr>{% endfor %}
+{% else %}<tr><td colspan="9" class="empty-note">No movements match.</td></tr>{% endfor %}
 </tbody></table></div>
+{% if movements %}{{ batch_bar(csrf, new_key(), projects, places, today) }}{% endif %}
 {% endif %}
 <script>
 (function () {

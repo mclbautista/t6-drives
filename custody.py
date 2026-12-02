@@ -1,7 +1,8 @@
 """Custody screen: append receive, return and retire events through the t6 API. History comes with the Drive."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import date
+from typing import Any
 from urllib.parse import urlencode
 
 from flask import Flask, abort, render_template, request
@@ -14,6 +15,51 @@ VERBS = {"received": "drive_receive", "returned": "drive_return", "retired": "dr
 
 
 RECEIVE_KINDS = {"received": "drive_receive", "returned": "drive_return"}
+
+
+def write_each(
+    gateway: Gateway,
+    method: str,
+    drive_ids: list[str],
+    values_for: Callable[[str], dict[str, Any]],
+    key: str,
+    form: Mapping[str, str],
+    key_name: Callable[[str], str] = lambda drive_id: drive_id,
+) -> list[dict[str, str]]:
+    """One write for each Drive, each with its own key, none stopping the others: what each came to.
+
+    A form that carries `label.<id>` names the Drives itself; one that does not has them read from the API.
+    """
+    names: dict[str, str] = {}
+    if any(not form.get("label." + d) for d in drive_ids):  # a form without its labels
+        try:
+            listed = gateway.read("drive_list", DriveListInput())["drives"]
+            names = {d["id"]: d["label"] or d["description"] or "" for d in listed}
+        except ApiUnavailable:
+            pass
+    results = []
+    for drive_id in drive_ids:
+        outcome = gateway.submit(method, values_for(drive_id), sub_key(key, key_name(drive_id)))
+        state, reason = "done", ""
+        if isinstance(outcome, Queued):
+            state = "waiting"
+        elif not isinstance(outcome, Done):
+            state, reason = "refused", describe(outcome)
+        results.append(
+            {
+                "label": form.get("label." + drive_id) or names.get(drive_id) or "Drive",
+                "state": state,
+                "reason": reason,
+                "drive_id": drive_id,
+            }
+        )
+    return results
+
+
+def results_page(results: list[dict[str, str]], **page: str):
+    """Each Drive's outcome on one page; refused for every Drive is a conflict, anything else is 200."""
+    status = 200 if any(r["state"] != "refused" for r in results) else 409
+    return render_template("custody_results.html", results=results, **page), status
 
 
 def register_custody(app: Flask, gateway: Gateway, csrf: Callable[[], str]) -> None:
@@ -61,36 +107,17 @@ def register_custody(app: Flask, gateway: Gateway, csrf: Callable[[], str]) -> N
             return receive_form("Add at least one Drive.", chosen), 400
         key = posted_key(form)
         person = form.get("person", "").strip()
-        results = []
-        names: dict[str, str] = {}
-        if any(not form.get("label." + d) for d in chosen):  # a form without its labels
-            try:
-                listed = gateway.read("drive_list", DriveListInput())["drives"]
-                names = {d["id"]: d["label"] or d["description"] or "" for d in listed}
-            except ApiUnavailable:
-                pass
-        for drive_id in chosen:
+
+        def values_for(drive_id: str) -> dict[str, Any]:
             values = {"drive": drive_id, "project": form.get("project", "").strip()}
             if form.get("on", "").strip():
                 values["on"] = form["on"].strip()
             if person:
                 values.update(party=person, party_kind="contact")
-            outcome = gateway.submit(method, values, sub_key(key, drive_id))
-            state, reason = "done", ""
-            if isinstance(outcome, Queued):
-                state = "waiting"
-            elif not isinstance(outcome, Done):
-                state, reason = "refused", describe(outcome)
-            results.append(
-                {
-                    "label": form.get("label." + drive_id) or names.get(drive_id) or "Drive",
-                    "state": state,
-                    "reason": reason,
-                    "drive_id": drive_id,
-                }
-            )
-        status = 200 if any(r["state"] != "refused" for r in results) else 409
-        return render_template("custody_results.html", results=results, kind=form["kind"]), status
+            return values
+
+        results = write_each(gateway, method, chosen, values_for, key, form)
+        return results_page(results)
 
     @app.route("/drive/<drive_id>/custody", methods=["GET", "POST"])
     @app.route("/drive/<drive_id>/retire", methods=["GET", "POST"])

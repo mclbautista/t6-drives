@@ -12,9 +12,12 @@ from t6.verbs import (
     DriveOverdueInput,
     DriveReleaseInput,
     MovementListInput,
+    Refused,
 )
 from test_corrections import CorrectionCase
 from test_plain_pages import ID_PATTERN, visible
+
+from app import create_app
 
 SHEET_ID = "1SyntheticSheetId" + "x" * 20
 
@@ -410,3 +413,62 @@ class ReportPageTests(DriveAppCase):
 
     def test_before_any_reload_the_report_page_says_so(self):
         self.assertIn("No reload has run.", self.text("/exceptions/report"))
+
+
+class AttentionHonestyTests(TodayCase):
+    """When the answer for "needs a person" cannot be read, the pages say so; they do not show nothing."""
+
+    def refuse_overdue(self) -> None:
+        self.api.answers["/v1/drive/overdue"] = Refused(
+            rule="synthetic", reason="Synthetic refusal."
+        ).model_dump(mode="json")
+
+    def test_the_overdue_view_says_it_cannot_tell_instead_of_listing_nothing(self):
+        self.overdue_drive("Synthetic stale drive", "SYN-STALE")
+        self.refuse_overdue()
+        response = self.web.get("/drives?overdue=1")
+        self.assertEqual(response.status_code, 200)
+        text = visible(response.get_data(as_text=True))
+        self.assertIn("Can't tell which Drives are out too long right now", text)
+        self.assertNotIn("No Drives match these filters", text)
+        self.assertNotIn("Synthetic stale drive", text)
+
+    def test_the_today_badge_shows_a_question_mark_when_the_count_is_not_available(self):
+        self.refuse_overdue()
+        response = self.web.get("/drives")
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertRegex(
+            html, r'<span class="count-badge"[^>]*title="Count not available"[^>]*>\?</span>'
+        )
+
+    def test_a_working_api_shows_no_question_mark(self):
+        self.assertNotIn("Count not available", self.text("/drives"))
+
+
+class AttentionCacheTests(TodayCase):
+    """The queue is read once for a few seconds, and again after any write the app makes."""
+
+    def setUp(self):
+        super().setUp()
+        self.app = create_app(self.api.client(), self.outbox + ".cached", retry_interval=0)
+        self.web = self.app.test_client()
+
+    def reads(self, path: str = "/v1/drive/inbox") -> int:
+        return self.api.requests.count(path)
+
+    def test_pages_in_a_row_read_the_queue_once_and_the_overdue_view_reuses_it(self):
+        self.overdue_drive()
+        for url in ("/", "/drives", "/drives?status=released&overdue=1", "/log", "/projects"):
+            self.assertEqual(self.web.get(url).status_code, 200, url)
+        self.assertEqual(self.reads(), 1)
+        self.assertEqual(self.reads("/v1/drive/overdue"), 1)
+        self.assertIn("Synthetic late", self.text("/drives?overdue=1"))
+
+    def test_a_write_makes_the_next_page_read_the_queue_again(self):
+        self.web.get("/")
+        self.assertEqual(self.reads(), 1)
+        posted = self.submit("/new", label="Synthetic cached write", serial="SYN-CACHE")
+        self.assertEqual(posted.status_code, 303)
+        self.web.get("/")
+        self.assertEqual(self.reads(), 2)

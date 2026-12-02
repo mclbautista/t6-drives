@@ -49,7 +49,7 @@
 <ul class="q-list">{% for m in group.movements %}
 <li id="item-fix-{{ m.id }}" tabindex="-1" class="q-row{% if not m.capture %} q-row--bare{% endif %}" data-item="project" data-movement="{{ m.id }}">
 {% include "_movement_photo.html" %}
-<div class="q-main"><p class="todo-sentence">The {{ m.direction }} of {{ m.label or "a Drive without a label" }} on {% if m.on %}{{ m.on|human_date }}{% else %}an unknown date{% endif %} has no Project.</p>
+<div class="q-main"><p class="todo-sentence">The {{ m.direction }} of {{ m.label|drive_label("a") }} on {% if m.on %}{{ m.on|human_date }}{% else %}an unknown date{% endif %} has no Project.</p>
 <p class="muted small">Person: {{ m.person|person_name if m.person else 'Unknown' }} &middot; Place: {{ m.place or 'Unknown' }}</p></div>
 <form class="inline q-acts" method="post" action="/movements/{{ m.id }}/project">{% include "_hidden.html" %}{{ picker("np-" ~ m.id) }}<button class="btn btn--primary btn--sm">Set Project</button></form>
 </li>{% endfor %}</ul></div>{% endfor %}
@@ -63,7 +63,7 @@
 {% if overdue %}<h2>Overdue <span class="count">{{ overdue }}</span></h2>
 <p class="muted small">Released T6 drives are flagged after {{ threshold_days }} days.</p>
 <ul class="q-list">{% for o in overdue_list %}<li class="q-row q-row--bare" data-item="overdue">
-<div class="q-main"><p class="todo-sentence">{{ o.label or "A Drive without a label" }}{% if o.serial %} ({{ o.serial }}){% endif %} is with {{ o.person|person_name if o.person else 'someone unknown' }}: out {{ o.days_out }} days, since {{ o.released_on|human_date }}.</p></div>
+<div class="q-main"><p class="todo-sentence">{{ o.label|drive_label("A") }}{% if o.serial %} ({{ o.serial }}){% endif %} is with {{ o.person|person_name if o.person else 'someone unknown' }}: out {{ o.days_out }} days, since {{ o.released_on|human_date }}.</p></div>
 <div class="q-acts"><a class="btn btn--sm" href="/drive/{{ o.drive_id }}">Open drive</a></div></li>{% endfor %}</ul>
 {% else %}<p class="muted small">Overdue: none. Released T6 drives are flagged after {{ threshold_days }} days.</p>{% endif %}
 </section>

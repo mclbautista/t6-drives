@@ -45,7 +45,9 @@ class CustodyTests(DriveAppCase):
                 (303, "/drive/" + self.drive),
                 kind,
             )
-            self.assertIn("Custody status: " + status, self.text("/drive/" + self.drive))
+            self.assertIn(
+                "Custody status: " + status.capitalize(), self.text("/drive/" + self.drive)
+            )
         self.assertEqual([e["kind"] for e in self.events()], ["released", "returned", "retired"])
         self.assertEqual(self.events()[2]["reason"], "dead")
         self.assertEqual(self.events()[0]["project"]["page_id"], self.two)

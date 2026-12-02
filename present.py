@@ -10,6 +10,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 MISSING = "—"
+WITHOUT_LABEL = "Drive without a label"
 
 MONTHS = (
     "January",
@@ -109,6 +110,13 @@ def relative_age(value: Any, now: datetime | None = None) -> str:
     if seconds < 86400:
         return f"{int(seconds // 3600)} h ago"
     return f"{int(seconds // 86400)} d"
+
+
+def drive_label(label: Any, article: str = "") -> str:
+    """A Drive's label, or one fixed wording when it has none; `article` ("a" or "A") puts it in a sentence."""
+    if isinstance(label, str) and label.strip():
+        return label
+    return f"{article} {WITHOUT_LABEL}" if article else WITHOUT_LABEL
 
 
 def _status_key(status: Any) -> str:

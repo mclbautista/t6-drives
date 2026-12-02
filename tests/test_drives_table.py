@@ -104,7 +104,7 @@ class ColumnTests(TableCase):
         c = self.api.add_drive(label="Legacy drive")
         self.api.legacy_assignment(c, "SYN LEGACY")
         row = rows(self.text("/drives"))[0]
-        self.assertEqual(cells(row)[-1], "SYN LEGACY")
+        self.assertEqual(cells(row)[-1], "SYN LEGACY (name only)")
 
     def test_the_serial_is_a_copy_control_and_an_uncertain_one_is_marked(self):
         self.api.add_drive(label="Doubtful", serial="SYN-OK", suspected_serial="MAYBE-9")

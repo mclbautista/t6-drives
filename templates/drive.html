@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% block title %}{{ d.label or 'Drive without a label' }}{% endblock %}
+{% block title %}{{ d.label|drive_label }}{% endblock %}
 {% block content %}
 {% set tones = {'green': 'ok', 'amber': 'warn', 'grey': 'muted', 'outline': 'neutral'} %}
 <p class="crumb"><a href="/drives">Drives</a> /</p>
 <div class="page-head">
 <div class="drive-title">
-<h1>{{ d.label or 'Drive without a label' }}</h1>
+<h1>{{ d.label|drive_label }}</h1>
 {% if d.serial %}<button type="button" class="copy serial" data-copy="{{ d.serial }}" title="Copy serial"><span class="vh">Serial: </span>{{ d.serial }}</button>{% else %}<span class="muted">No serial</span>{% endif %}
 {% if d.needs_review %}<span class="chip chip--review">Needs review</span>{% endif %}
 </div>
@@ -15,26 +15,26 @@
 {% elif d.status != 'retired' %}<a class="btn btn--primary" href="/drive/{{ d.id }}/custody">Record custody</a>{% endif %}
 <a class="btn" href="/drive/{{ d.id }}/edit">Edit</a>
 <details class="more"><summary class="btn" aria-label="More actions"><span aria-hidden="true">⋯</span></summary>
-<div class="menu"><a href="/drive/{{ d.id }}/catalog">Contents</a>{% if d.qr_code or d.ownership == 't6' %}<a href="/drive/{{ d.id }}/qr">QR label</a>{% else %}<form method="post" action="/drive/{{ d.id }}/qr">{% include "_hidden.html" %}<button>Add QR</button></form>{% endif %}<a href="/drive/{{ d.id }}/recycle">{{ words.RECYCLE }}</a><a href="/movements?drive={{ d.id|urlencode }}">Movements</a></div></details>
+<div class="menu"><a href="/drive/{{ d.id }}/catalog">Contents</a>{% if d.qr_code or d.ownership == 't6' %}<a href="/drive/{{ d.id }}/qr">QR label</a>{% else %}<form method="post" action="/drive/{{ d.id }}/qr">{% include "_hidden.html" %}<button>Add QR</button></form>{% endif %}<a href="/drive/{{ d.id }}/recycle">{{ words.RECYCLE }}</a><a href="/log?tab=movements&drive={{ d.id|urlencode }}">Movements</a></div></details>
 </div>
 </div>
 {% if error %}<div class="banner"><p role="alert">{{ error|plain }}</p></div>{% endif %}
 {% include "_conflict.html" %}
 <dl class="now">
-<div><dt>Status</dt><dd><span class="badge badge--{{ tones[d.status|status_tone] }}"><span class="vh">Custody status: {{ d.status }}</span><span aria-hidden="true">{{ d.status|status_label }}</span></span></dd></div>
-{% for label, value in now %}<div><dt>{{ label }}</dt><dd{% if value in ('—', 'No open Project use') %} class="muted"{% endif %}>{{ value }}</dd></div>{% endfor %}
+<div><dt>Status</dt><dd><span class="badge badge--{{ tones[d.status|status_tone] }}"><span class="vh">Custody status: {{ d.status|status_label }}</span><span aria-hidden="true">{{ d.status|status_label }}</span></span></dd></div>
+{% for label, value in now %}<div><dt>{{ label }}</dt><dd{% if value in (MISSING, 'No open Project use') %} class="muted"{% endif %}>{{ value }}</dd></div>{% endfor %}
 </dl>
 <div class="drive-cols">
-<section id="history" class="card"><h2>History <a class="small" href="/movements?drive={{ d.id|urlencode }}">Full log</a></h2>
+<section id="history" class="card"><h2>History <a class="small" href="/log?tab=movements&drive={{ d.id|urlencode }}">Full log</a></h2>
 {% if entries %}<ol class="history">{% for e in entries %}<li class="tl tl--{{ e.tone }}"><span class="when"{% if e.full_when %} title="{{ e.full_when }}"{% endif %}>{{ e.when }}</span><strong>{{ e.title }}</strong>{% if e.detail %}<br><span class="muted small">{{ e.detail }}</span>{% endif %}{% if e.shipment_id %}<br><a class="small" href="/shipments/{{ e.shipment_id }}">Shipment{% if e.date %} of {{ e.when }}{% endif %}</a>{% endif %}</li>{% endfor %}</ol>
 {% else %}<p class="empty-note">No history yet. A Drive with no movements has unknown custody status.</p>{% endif %}</section>
 <div class="stack">
 <section id="details" class="card"><h2>Details <a class="small" href="/drive/{{ d.id }}/edit">Edit</a></h2>
 <dl class="facts">
-<div><dt>Serial</dt><dd{% if d.serial %} class="mono"{% endif %}>{{ d.serial or '—' }}</dd></div>
+<div><dt>Serial</dt><dd{% if d.serial %} class="mono"{% endif %}>{{ d.serial or MISSING }}</dd></div>
 {% if d.suspected_serial %}<div><dt>Serial to check</dt><dd class="mono suspected">{{ d.suspected_serial }}</dd></div>{% endif %}
 <div><dt>Ownership</dt><dd>{{ ownership }}</dd></div>
-<div><dt>Place</dt><dd>{{ d.office_location or '—' }}</dd></div>
+<div><dt>Place</dt><dd>{{ d.office_location or MISSING }}</dd></div>
 <div><dt>Review</dt><dd>{{ 'Needs review' if d.needs_review else 'Not flagged' }}</dd></div>
 {% for name in fields if name not in ('label', 'serial', 'suspected_serial', 'office_location', 'owner_studio_id') and d.get(name) is not none and (name != 'qr_code' or not words.looks_like_id(d.qr_code)) %}<div><dt>{{ labels.get(name, name|capitalize) }}</dt><dd>{{ d[name] }}</dd></div>{% endfor %}
 </dl>
@@ -87,12 +87,6 @@
         navigator.clipboard.writeText(text).then(done, function () {});
       }
     }
-    document.querySelectorAll("details.more[open]").forEach(function (menu) {
-      if (!menu.contains(event.target)) menu.removeAttribute("open");
-    });
-  });
-  document.addEventListener("keydown", function (event) {
-    if (event.key === "Escape") document.querySelectorAll("details.more[open]").forEach(function (m) { m.removeAttribute("open"); });
   });
 })();
 </script>

@@ -340,7 +340,7 @@ class DriveAppCase(unittest.TestCase):
         self.api = SyntheticAPI(self.directory)
         self.addCleanup(self.stop_api)
         self.outbox = self.directory + "/outbox.json"
-        self.app = create_app(self.api.client(), self.outbox, retry_interval=0)
+        self.app = create_app(self.api.client(), self.outbox, retry_interval=0, attention_seconds=0)
         self.web = self.app.test_client()
 
     def stop_api(self) -> None:

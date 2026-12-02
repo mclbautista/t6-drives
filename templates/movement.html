@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Movement{% endblock %}
 {% block content %}
-<div class="page-head"><h1>Movement</h1><a class="btn" href="/movements{% if m.drive %}?drive={{ m.drive|urlencode }}{% endif %}">Movement log</a></div>
+<div class="page-head"><h1>Movement</h1><a class="btn" href="/log?tab=movements{% if m.drive %}&drive={{ m.drive|urlencode }}{% endif %}">Movement log</a></div>
 {% if error %}<div class="banner"><p role="alert">{{ error|plain }}</p></div>{% endif %}
 <section class="card">
 <dl class="facts">
-<div><dt>Drive</dt><dd>{% if m.drive %}<a href="/drive/{{ m.drive }}">{{ m.label or "Drive without a label" }}</a>{% else %}{{ m.label or 'Unknown label' }} (no Drive yet){% endif %}</dd></div>
+<div><dt>Drive</dt><dd>{% if m.drive %}<a href="/drive/{{ m.drive }}">{{ m.label|drive_label }}</a>{% else %}{{ m.label|drive_label }} (no Drive yet){% endif %}</dd></div>
 <div><dt>Date</dt><dd>{{ m.on or 'Undated' }}</dd></div>
 <div><dt>Direction</dt><dd>{{ m.direction }}</dd></div>
 <div><dt>Person</dt><dd>{{ m.person|person_name if m.person else 'Unknown' }}</dd></div>

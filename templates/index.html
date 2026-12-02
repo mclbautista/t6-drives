@@ -45,13 +45,13 @@
 <thead><tr><th scope="col" class="c-check">{{ select_all("Drive") }}</th>{{ sort_head("drive", "Drive") }}<th scope="col">Status</th><th scope="col">With / at</th>{{ sort_head("since", "Since", true) }}<th scope="col">Project</th></tr></thead>
 <tbody>
 {% for d in drives %}<tr>
-<td class="c-check">{{ row_check(d.id, d.label or "No label", d.version) }}</td>
-<td class="c-drive"><a class="c-id" href="/drive/{{ d.id }}">{{ d.label or 'No label' }}</a>
+<td class="c-check">{{ row_check(d.id, d.label|drive_label, d.version) }}</td>
+<td class="c-drive"><a class="c-id" href="/drive/{{ d.id }}">{{ d.label|drive_label }}</a>
 {% if d.serial %}<button type="button" class="serial serial-copy" data-copy="{{ d.serial }}" title="Click to copy">{{ d.serial }}</button><span class="copied" aria-live="polite"></span>{% endif %}{% if d.suspected_serial %}<span class="serial serial--suspected">Serial to check: {{ d.suspected_serial }}</span>{% endif %}{% if not d.serial and not d.suspected_serial %}<span class="muted">No serial</span>{% endif %}</td>
 <td class="d-status"><span class="pill pill--{{ d.status|status_tone }}">{{ d.status|status_label }}</span>{% if d.needs_review %}{{ review_chip() }}{% endif %}{% if d.ownership == 't6' %}<span class="chip chip--own">T6 owned</span>{% endif %}</td>
-<td class="c-with{% if not (d.status == 'released' and d.holder) and not (d.status == 'in custody' and d.office_location) %} is-empty{% endif %}">{% if d.status == 'released' and d.holder %}{{ d.holder }}{% elif d.status == 'in custody' and d.office_location %}{{ d.office_location }}{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
-<td class="num c-since{% if not d.last_movement_on %} is-empty{% endif %}"{% if d.last_movement_on %} title="{{ d.last_movement_on|full_date }}"{% endif %}>{% if d.last_movement_on %}<span class="since-age" data-date="{{ d.last_movement_on|human_date }}">{{ d.last_movement_on|relative_age }}</span>{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
-<td class="c-project{% if not d.open_assignments %} is-empty{% endif %}">{% set names = [] %}{% for a in d.open_assignments %}{% set _ = names.append(display(a.project)|replace("Unresolved: ", "")) if display(a.project)|replace("Unresolved: ", "") not in names %}{% endfor %}{% if names %}{{ names|join(", ") }}{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
+{% set with_at = d.holder or d.office_location %}<td class="c-with{% if not with_at %} is-empty{% endif %}">{% if with_at %}{{ with_at }}{% else %}<span class="muted">{{ MISSING }}</span>{% endif %}</td>
+<td class="num c-since{% if not d.last_movement_on %} is-empty{% endif %}"{% if d.last_movement_on %} title="{{ d.last_movement_on|full_date }}"{% endif %}>{% if d.last_movement_on %}<span class="since-age" data-date="{{ d.last_movement_on|human_date }}">{{ d.last_movement_on|relative_age }}</span>{% else %}<span class="muted">{{ MISSING }}</span>{% endif %}</td>
+<td class="c-project{% if not d.open_assignments %} is-empty{% endif %}">{% set names = [] %}{% set only = [] %}{% for a in d.open_assignments %}{% set n = display(a.project)|project_name %}{% if n not in names %}{% set _ = names.append(n) %}{% if text_only(a.project) %}{% set _ = only.append(n) %}{% endif %}{% endif %}{% endfor %}{% for n in names %}{{ n }}{% if n in only %} <span class="muted" title="Name from the sheet, not linked to a registered Project">(name only)</span>{% endif %}{% if not loop.last %}, {% endif %}{% else %}<span class="muted">{{ MISSING }}</span>{% endfor %}</td>
 </tr>{% endfor %}
 </tbody>
 </table>
@@ -64,11 +64,15 @@
 </nav>
 {% endif %}
 {% else %}
+{% if overdue_unknown %}
+<div class="card empty"><p class="empty-title" role="alert">Can't tell which Drives are out too long right now.</p><p class="muted">The record could not be read. Try again in a moment.</p><a class="btn" href="/drives">All Drives</a></div>
+{% else %}
 <div class="card empty">
 <p class="empty-title">{% if filtered %}No Drives match these filters.{% else %}No Drives yet.{% endif %}</p>
 <p class="muted">{% if filtered %}Try fewer filters, or clear them to see every Drive.{% else %}Drives you add are listed here with their custody status and Project.{% endif %}</p>
 {% if filtered %}<a class="btn" href="/drives">Clear filters</a>{% else %}<a class="btn btn--primary" href="/new">Add the first Drive</a>{% endif %}
 </div>
+{% endif %}
 {% endif %}
 </div>
 {% if drives %}{{ batch_bar(csrf, new_key(), projects, places, today) }}{% endif %}

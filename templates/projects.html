@@ -21,7 +21,7 @@
 <td class="num" data-count="total">{{ p.total }}</td>
 <td class="num" data-count="in_house">{{ p.in_house }}</td>
 <td class="num" data-count="released">{{ p.released }}</td>
-<td>{% if p.latest_movement|human_date != '—' %}<span title="{{ p.latest_movement|full_date }}">{{ p.latest_movement|human_date }}</span> <span class="muted">{{ p.latest_movement|relative_age }}</span><span class="on-print"> ({{ p.latest_movement|full_date }})</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+<td>{% if p.latest_movement|human_date != MISSING %}<span title="{{ p.latest_movement|full_date }}">{{ p.latest_movement|human_date }}</span> <span class="muted">{{ p.latest_movement|relative_age }}</span><span class="on-print"> ({{ p.latest_movement|full_date }})</span>{% else %}<span class="muted">—</span>{% endif %}</td>
 </tr>
 {% else %}<tr><td colspan="5" class="empty-note">{% if filtered %}No Projects match.{% else %}No Projects with Drives.{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>

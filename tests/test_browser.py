@@ -314,7 +314,9 @@ class BrowserTest(DriveAppCase):
             page.get_by_label("Kind", exact=True).select_option(kind)
             page.get_by_label("Reason", exact=False).fill("synthetic lost")
             page.get_by_role("button", name="Record movement").click()
-            expect(page.get_by_text("Custody status: " + status, exact=True)).to_be_visible()
+            expect(
+                page.get_by_text("Custody status: " + status.capitalize(), exact=True)
+            ).to_be_visible()
             if kind == "received":
                 page.get_by_role("link", name="Retire…", exact=True).click()
         expect(page.locator("#history li")).to_have_count(4)
@@ -558,7 +560,8 @@ class BrowserTest(DriveAppCase):
         page.goto(self.base + "/shipments/new")
         box = page.get_by_label("Scan or type a serial, label or QR code")
         box.fill("SYN-FIRST")
-        box.press("Enter")
+        # The box takes several lines, so without JavaScript Enter starts a new line; Add sends them.
+        page.get_by_role("button", name="Add", exact=True).click()
         expect(page.locator("[data-chips] li")).to_have_count(1)
         page.get_by_label("Scan or type a serial, label or QR code").fill("NOPE-1")
         page.get_by_role("button", name="Add", exact=True).click()
@@ -628,7 +631,7 @@ class BrowserTest(DriveAppCase):
                 "/",
                 "/exceptions/report",
                 f"/movements/{movement}/correct",
-                f"/movements?drive={drive}",
+                f"/log?tab=movements&drive={drive}",
                 f"/drive/{drive}",
             ):
                 page.goto(self.base + path)
@@ -972,6 +975,11 @@ class BrowserTest(DriveAppCase):
             self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width)
             for name in ("Receive", "Set place…", "Release…"):  # the labels stay on one line
                 self.assertLess(box(bar.get_by_role("button", name=name))["height"], 46, name)
+                lines = bar.get_by_role("button", name=name).evaluate(
+                    "b => { const r = document.createRange(); r.selectNodeContents(b); "
+                    "return r.getClientRects().length; }"
+                )
+                self.assertEqual(lines, 1, f"{name} wraps at {width}px")  # not even mid-word
             bar.get_by_role("button", name="Clear").click()
             expect(bar).to_be_hidden()
             expect(page.get_by_label("Select synthetic first")).not_to_be_checked()

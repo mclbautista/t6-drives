@@ -40,15 +40,15 @@
 <tbody>
 {% for m in movements %}
 <tr id="m-{{ m.id }}" data-movement="{{ m.id }}">
-<td class="c-check">{% if m.drive %}{{ row_check(m.drive, m.label or "Drive without a label") }}{% endif %}</td>
+<td class="c-check">{% if m.drive %}{{ row_check(m.drive, m.label|drive_label) }}{% endif %}</td>
 <td class="c-date">{% if m.on %}<span title="{{ m.on|full_date }}">{{ m.on|human_date }}</span><span class="on-print"> ({{ m.on|full_date }})</span>{% else %}<span class="muted">Undated</span>{% endif %}</td>
 <td>{% if m.direction == 'OUT' %}<span class="dir dir--out">↗ OUT</span>{% elif m.direction == 'IN' %}<span class="dir dir--in">↙ IN</span>{% else %}<span class="dir">{{ m.direction }}</span>{% endif %}</td>
-<td>{% if m.drive %}<a href="/drive/{{ m.drive }}">{{ m.label or "Drive without a label" }}</a>{% else %}<span>{{ m.label or 'Unknown label' }}</span> <span class="chip chip--review">Unmatched</span>{% endif %}
+<td>{% if m.drive %}<a href="/drive/{{ m.drive }}">{{ m.label|drive_label }}</a>{% else %}<span>{{ m.label|drive_label }}</span> <span class="chip chip--review">Unmatched</span>{% endif %}
 {% if m.corrects %}<br><span class="muted small"><a href="#m-{{ m.corrects }}">Correction of the earlier entry</a></span>{% endif %}
 {% if m.id in corrected_by %}<br><span class="muted small"><span class="chip">Corrected</span> <a href="#m-{{ corrected_by[m.id] }}">See the correction</a></span>{% endif %}</td>
 <td>{{ m.person|person_name }}</td>
 <td>{{ display(m.project)|project_name }}</td>
-<td>{{ m.place or '—' }}</td>
+<td>{{ m.place or MISSING }}</td>
 <td>{% if m.photo == 'upload' %}<a class="photo-mark" href="/movements/{{ m.id }}"><span aria-hidden="true">📷</span><span class="vh">Photo of this movement</span></a>{% elif m.capture %}<a class="photo-mark" href="/captures/{{ m.capture }}/photo"><span aria-hidden="true">📷</span><span class="vh">Photo posted with this movement</span></a>{% endif %}</td>
 <td class="c-menu"><details class="row-menu"><summary aria-label="More for this entry"><span aria-hidden="true">⋯</span></summary><div class="menu-list">{% if m.id not in corrected_by %}<a href="/movements/{{ m.id }}/correct">Correct this entry</a>{% endif %}<a href="/movements/{{ m.id }}">Photo</a></div></details></td>
 </tr>
@@ -61,18 +61,6 @@
   var fold = document.querySelector(".filter-fold");
   var phone = window.matchMedia("(max-width: 640px)");
   if (fold && phone.matches) fold.open = false;
-  document.addEventListener("click", function (event) {
-    document.querySelectorAll("details.row-menu[open]").forEach(function (menu) {
-      if (!menu.contains(event.target)) menu.open = false;
-    });
-  });
-  document.addEventListener("keydown", function (event) {
-    if (event.key !== "Escape") return;
-    document.querySelectorAll("details.row-menu[open]").forEach(function (menu) {
-      menu.open = false;
-      menu.querySelector("summary").focus();
-    });
-  });
 })();
 </script>
 {% endblock %}

@@ -24,7 +24,7 @@
 <div class="wrap bar">
 <a class="brand" href="/"><img src="/static/img/t6-mark.png" alt="" width="26" height="26">DRIVES</a>{% if practice %}<span class="tag">PRACTICE</span>{% endif %}
 <nav aria-label="Main">
-<a href="/"{% if path == "/" %} aria-current="page"{% endif %}>Today{% if today_count %}<span class="count-badge" role="img" aria-label="{{ today_count }} to do">{{ today_count }}</span>{% endif %}</a>
+<a href="/"{% if path == "/" %} aria-current="page"{% endif %}>Today{% if today_count is none %}<span class="count-badge" data-unknown role="img" aria-label="Count not available" title="Count not available">?</span>{% elif today_count %}<span class="count-badge" role="img" aria-label="{{ today_count }} to do">{{ today_count }}</span>{% endif %}</a>
 <a href="/drives"{% if path == "/drives" or path == "/new" or path.startswith("/drive/") %} aria-current="page"{% endif %}>Drives</a>
 <a href="/projects"{% if path.startswith("/projects") %} aria-current="page"{% endif %}>Projects</a>
 <a href="/log"{% if path == "/log" or path.startswith("/movements") %} aria-current="page"{% endif %}>Log</a>
@@ -504,6 +504,25 @@ function commandBar() {
 }
 commandBar();
 /* ---- end Command bar ---- */
+
+/* ---- Menus: a row menu or the "more" menu closes on a click elsewhere and on Escape. ---- */
+function closeMenus() {
+  var open = "details.row-menu[open], details.more[open]";
+  document.addEventListener("click", function (event) {
+    document.querySelectorAll(open).forEach(function (menu) {
+      if (!menu.contains(event.target)) menu.open = false;
+    });
+  });
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Escape") return;
+    document.querySelectorAll(open).forEach(function (menu) {
+      menu.open = false;
+      menu.querySelector("summary").focus();
+    });
+  });
+}
+closeMenus();
+/* ---- end Menus ---- */
 
 /* ---- Scanner: a USB scanner types a code in a burst of keys (30 ms apart or less) and ends with Enter. ---- */
 function scannerBurst() {

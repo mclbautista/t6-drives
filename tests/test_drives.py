@@ -147,7 +147,7 @@ class DriveDetailTests(DriveAppCase):
         for shown in (
             "Synthetic one",
             "SYN-9",
-            "Custody status: unknown",
+            "Custody status: Unknown",
             "Unknown ownership",
             "Review</dt><dd>Not flagged",
         ):

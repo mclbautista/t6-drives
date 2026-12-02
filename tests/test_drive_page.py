@@ -91,7 +91,7 @@ class PrimaryActionTests(DrivePageCase):
         for href, name in (
             (f"/drive/{drive}/catalog", "Contents"),
             (f"/drive/{drive}/recycle", "Recycle"),
-            (f"/movements?drive={drive}", "Movements"),
+            (f"/log?tab=movements&drive={drive}", "Movements"),
         ):
             self.assertIn((href, name), self.links(menu))
         self.assertIn(f'action="/drive/{drive}/qr"', menu)
@@ -180,7 +180,7 @@ class HistoryTests(DrivePageCase):
             "Project use ended",
         ):
             self.assertIn(text, history)
-        self.assertIn(("/movements?drive=" + drive, "Full log"), self.links(history))
+        self.assertIn(("/log?tab=movements&drive=" + drive, "Full log"), self.links(history))
 
     def test_a_movement_without_a_date_comes_last_and_internal_ids_and_noise_are_left_out(self):
         drive = self.api.add_drive(label="Synthetic undated")

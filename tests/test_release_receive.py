@@ -60,6 +60,15 @@ class ReleaseFormTests(DriveAppCase):
         html = self.add("SYN-A\nSYN-A", [self.a, self.b]).get_data(as_text=True)
         self.assertEqual(chips(html), [self.a, self.b])
 
+    def test_the_scan_box_takes_several_lines_without_javascript(self):
+        for url in ("/shipments/new", "/custody/receive"):
+            html = self.text(url)
+            self.assertRegex(
+                html, r'<textarea id="f-scan" name="scan"[^>]*data-scan-input></textarea>'
+            )
+        html = self.add("SYN-A\nSYN-B\nSYN-C").get_data(as_text=True)
+        self.assertEqual(chips(html), [self.a, self.b, self.c])
+
     def test_a_pasted_list_adds_every_matching_drive(self):
         html = self.add("SYN-A\r\nSYN-C\n\nQR-B\n").get_data(as_text=True)
         self.assertEqual(chips(html), [self.a, self.c, self.b])

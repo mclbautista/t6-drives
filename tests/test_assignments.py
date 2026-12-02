@@ -82,7 +82,7 @@ class AssignmentTests(DriveAppCase):
         html = self.text(self.page)
         self.assertIn("11 Nov 2026", html)
         self.assertEqual(html.count(">End</button>"), 1)
-        self.assertIn("Custody status: unknown", html)
+        self.assertIn("Custody status: Unknown", html)
         self.assertEqual(self.api.drive(self.drive)["events"], [])
 
     def test_ending_twice_or_before_the_start_is_refused_and_shown(self):

@@ -41,7 +41,7 @@ import present
 from catalog import allow_manifest, register_catalog
 from custody import register_custody, results_page, write_each
 from forms import finish, new_key, notice, posted_key, redeem_undo, set_status, sub_key, take_status
-from gateway import ApiRefused, ApiUnavailable, Gateway, Queued, describe
+from gateway import ATTENTION_SECONDS, ApiRefused, ApiUnavailable, Gateway, Queued, describe
 from movement_photos import PhotoRefused, allow_photo, chosen_photo, register_photos, send_photo
 from outbox import Outbox
 from reload import register_reload
@@ -113,7 +113,13 @@ def changed_facts(
         before = form.get("was_" + name)
         now = fact_text(name, drive)
         if before is not None and before != now:
-            changes.append((FACT_LABELS.get(name, name.capitalize()), before or "—", now or "—"))
+            changes.append(
+                (
+                    FACT_LABELS.get(name, name.capitalize()),
+                    before or present.MISSING,
+                    now or present.MISSING,
+                )
+            )
     return changes
 
 
@@ -181,6 +187,7 @@ def create_app(
     retry_interval: float = 5.0,
     allowed_host: str = "",
     helper_token: str = "",
+    attention_seconds: float = ATTENTION_SECONDS,
 ) -> Flask:
     if allowed_host and (
         allowed_host == "0.0.0.0"
@@ -196,7 +203,7 @@ def create_app(
     app.config.update(
         SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict", MAX_CONTENT_LENGTH=65536
     )
-    gateway = Gateway(client, Outbox(outbox), retry_interval)
+    gateway = Gateway(client, Outbox(outbox), retry_interval, attention_seconds)
 
     @app.errorhandler(Exception)
     def safe_error(error):
@@ -255,12 +262,14 @@ def create_app(
 
     app.jinja_env.filters["plain"] = glossary.plain
     app.jinja_env.filters["project_name"] = plain_project
+    app.jinja_env.globals["MISSING"] = present.MISSING
     for helper in (
         present.human_date,
         present.full_date,
         present.relative_age,
         present.status_label,
         present.status_tone,
+        present.drive_label,
     ):
         app.jinja_env.filters[helper.__name__] = helper
 
@@ -305,51 +314,54 @@ def create_app(
                 pass  # An unavailable API cannot supply the practice flag.
         return {"practice": gateway.practice.get()}
 
-    def attention() -> dict[str, Any]:
-        """Everything that needs a person, read once per request and shared by Today and the badge.
+    def read_attention() -> dict[str, Any]:
+        reads = gateway.read
+        items = reads("drive_inbox", DriveInboxInput())["items"]
+        movements = reads("movement_list", MovementListInput(needs_project=True))["movements"]
+        rows = reads("drive_exceptions", DriveExceptionsInput())["exceptions"]
+        late = reads("drive_overdue", DriveOverdueInput())
+        movements = sorted(movements, key=lambda m: m["on"] or "", reverse=True)
+        rows = [
+            {**x, "reason": glossary.plain(x["reason"]), "url": sheet_url(x["workbook"])}
+            for x in rows
+        ]
+        return {
+            "items": items,
+            "movements": movements,
+            "rows": rows,
+            "overdue": late["overdue"],
+            "threshold_days": late["threshold_days"],
+            "counts": {
+                "approvals": len(items),
+                "fixes": len(movements) + len(rows),
+                "overdue": len(late["overdue"]),
+            },
+        }
 
-        A failed read is remembered too, so an error page does not read again.
+    def attention() -> dict[str, Any]:
+        """Everything that needs a person, shared by Today, the badge and the overdue view.
+
+        The gateway keeps it for a few seconds and forgets it at every write. A failed read is
+        remembered for the request, so an error page does not read again.
         """
         if "attention_error" in g:
             raise g.attention_error
         if "attention" not in g:
-            reads = gateway.read
             try:
-                items = reads("drive_inbox", DriveInboxInput())["items"]
-                movements = reads("movement_list", MovementListInput(needs_project=True))[
-                    "movements"
-                ]
-                rows = reads("drive_exceptions", DriveExceptionsInput())["exceptions"]
-                late = reads("drive_overdue", DriveOverdueInput())
+                g.attention = gateway.attention(read_attention)
             except (ApiUnavailable, ApiRefused) as error:
                 g.attention_error = error
                 raise
-            movements = sorted(movements, key=lambda m: m["on"] or "", reverse=True)
-            rows = [
-                {**x, "reason": glossary.plain(x["reason"]), "url": sheet_url(x["workbook"])}
-                for x in rows
-            ]
-            g.attention = {
-                "items": items,
-                "movements": movements,
-                "rows": rows,
-                "overdue": late["overdue"],
-                "threshold_days": late["threshold_days"],
-                "counts": {
-                    "approvals": len(items),
-                    "fixes": len(movements) + len(rows),
-                    "overdue": len(late["overdue"]),
-                },
-            }
         return g.attention  # type: ignore[no-any-return]
 
     @app.context_processor
     def shell_counts():
-        """The Today badge (left out when the API cannot answer) and the Waiting to send indicator."""
+        """The Today badge (None when the API cannot answer) and the Waiting to send indicator."""
+        today_count: int | None
         try:
             today_count = sum(attention()["counts"].values())
         except (ApiUnavailable, ApiRefused):
-            today_count = 0
+            today_count = None
         entries = gateway.outbox.entries()
         failed = any(e["state"] == "failed" for e in entries)
         return {
@@ -429,7 +441,7 @@ def create_app(
                     drives[drive_id] = gateway.read("drive_get", DriveGetInput(drive=drive_id))[
                         "drive"
                     ]
-                guess["label"] = drives[drive_id]["label"] or "Drive without a label"
+                guess["label"] = present.drive_label(drives[drive_id]["label"])
                 guess["serial"] = drives[drive_id]["serial"]
             approvals.append(item)
         groups = group_movements(need["movements"])
@@ -479,13 +491,18 @@ def create_app(
         page = (
             int(raw_page) if raw_page.isascii() and raw_page.isdigit() and int(raw_page) >= 1 else 1
         )
+        threshold: int | None
+        overdue_unknown = False
         try:
-            out = gateway.read("drive_overdue", DriveOverdueInput())
-            threshold: int | None = out["threshold_days"]
-            overdue_ids = {item["drive_id"] for item in out["overdue"]}
+            need = attention()
+            threshold = need["threshold_days"]
+            overdue_ids = {item["drive_id"] for item in need["overdue"]}
         except (ApiUnavailable, ApiRefused):
-            threshold, overdue_ids = None, set()
-        if sort or overdue:
+            threshold, overdue_ids, overdue_unknown = None, set(), True
+        if overdue and overdue_unknown:
+            # Say so: an empty list would read as "nothing is out too long".
+            drives, total_drives, total_pages, start = [], 0, 1, 0
+        elif sort or overdue:
             # The API cannot sort or measure days out, so take every match and page it here.
             everything = gateway.read("drive_list", DriveListInput(**filters))["drives"]
             if overdue:
@@ -536,6 +553,7 @@ def create_app(
             sort=sort,
             direction=direction,
             overdue=overdue,
+            overdue_unknown=overdue_unknown and overdue,
             places=PLACES,
             threshold=threshold,
             projects=gateway.projects(),
@@ -567,7 +585,7 @@ def create_app(
                     names.append(name)
             shown.append(
                 {
-                    "label": d["label"] or "No label",
+                    "label": present.drive_label(d["label"]),
                     "serial": d["serial"] or "",
                     "status": present.status_label(d["status"]),
                     "project": ", ".join(names),
@@ -1294,7 +1312,7 @@ def create_app(
             return notice(
                 "The correction waits to be sent, and the photo was not kept. "
                 "Add the photo on the movement once the correction is in the log.",
-                "/movements",
+                "/log?tab=movements",
                 "Movement log",
             ), 202
         if photo is not None and isinstance(outcome, Done):

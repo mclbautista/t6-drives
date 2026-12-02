@@ -103,7 +103,7 @@ class CorrectMovementTests(CorrectionCase):
         self.assertIn(f'href="/movements/{movement}/correct"', html)
         self.assertIn("Synthetic master", html)
         self.assertNotIn("Synthetic untouched", html)
-        self.assertIn(f'href="/movements?drive={drive}"', self.text(f"/drive/{drive}"))
+        self.assertIn(f'href="/log?tab=movements&drive={drive}"', self.text(f"/drive/{drive}"))
         self.assertIn("Synthetic untouched", self.text("/log"))
         self.assertNotEqual(other, drive)
 

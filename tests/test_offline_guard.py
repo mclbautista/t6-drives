@@ -1,7 +1,8 @@
 import socket
 import unittest
 
-from conftest import NetworkBlocked
+from offline import NetworkBlocked
+from support import DriveAppCase
 
 
 class OfflineGuardTest(unittest.TestCase):
@@ -19,3 +20,21 @@ class OfflineGuardTest(unittest.TestCase):
             server.listen()
             with socket.create_connection(server.getsockname(), timeout=1):
                 pass
+
+    def test_a_library_catching_exception_cannot_swallow_the_block(self) -> None:
+        def swallow() -> None:
+            try:
+                socket.create_connection(("api.notion.com", 443), timeout=1)
+            except Exception:  # noqa: BLE001, S110
+                pass
+
+        with self.assertRaises(NetworkBlocked):
+            swallow()
+
+
+class UnittestRunGuardTest(DriveAppCase):
+    """The guard also holds when run by unittest, which does not load conftest.py."""
+
+    def test_real_network_call_fails_in_a_drive_app_case(self) -> None:
+        with self.assertRaises(NetworkBlocked):
+            socket.create_connection(("api.notion.com", 443), timeout=1)

@@ -21,6 +21,7 @@ from unittest.mock import patch
 
 from flask import Flask
 from flask.testing import FlaskClient
+from offline import network_blocked
 from playwright.sync_api import (
     Browser,
     BrowserContext,
@@ -32,6 +33,7 @@ from playwright.sync_api import (
     Error as PlaywrightError,
 )
 from t6.client import Client
+from t6.notion.source import NotionSource
 from t6.notion.testing import FakeNotion, title
 from t6.person import People
 from t6.preview import PreviewTokens
@@ -258,7 +260,7 @@ class SyntheticAPI:
         payload: dict[str, Any] = {"capture": capture}
         if revision:
             payload["revision"] = revision
-        CaptureResolver(self.registry, provider).handle(
+        CaptureResolver(self.registry, provider, source=NotionSource(self.notion.client())).handle(
             WorkerJob(1, "main", "drive.capture.resolve", capture, payload, "token", 1)
         )
 
@@ -340,6 +342,10 @@ class DriveAppCase(unittest.TestCase):
     web: FlaskClient
 
     def setUp(self) -> None:
+        # unittest runs (the macOS helper suite) do not load conftest.py, so block the network here.
+        blocked = network_blocked()
+        blocked.__enter__()
+        self.addCleanup(blocked.__exit__, None, None, None)
         env = patch.dict(
             os.environ,
             {

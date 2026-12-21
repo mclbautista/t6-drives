@@ -12,7 +12,6 @@ import os
 import re
 import tempfile
 import threading
-import unittest
 from datetime import datetime
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -21,6 +20,7 @@ from unittest.mock import patch
 
 from flask import Flask
 from flask.testing import FlaskClient
+from offline import OfflineTestCase
 from playwright.sync_api import (
     Browser,
     BrowserContext,
@@ -32,6 +32,7 @@ from playwright.sync_api import (
     Error as PlaywrightError,
 )
 from t6.client import Client
+from t6.notion.source import NotionSource
 from t6.notion.testing import FakeNotion, title
 from t6.person import People
 from t6.preview import PreviewTokens
@@ -258,7 +259,7 @@ class SyntheticAPI:
         payload: dict[str, Any] = {"capture": capture}
         if revision:
             payload["revision"] = revision
-        CaptureResolver(self.registry, provider).handle(
+        CaptureResolver(self.registry, provider, source=NotionSource(self.notion.client())).handle(
             WorkerJob(1, "main", "drive.capture.resolve", capture, payload, "token", 1)
         )
 
@@ -333,13 +334,14 @@ class SyntheticAPI:
         )
 
 
-class DriveAppCase(unittest.TestCase):
+class DriveAppCase(OfflineTestCase):
     """The app on a temporary outbox, against `self.api`; `self.web` is its Flask test client."""
 
     app: Flask
     web: FlaskClient
 
     def setUp(self) -> None:
+        super().setUp()
         env = patch.dict(
             os.environ,
             {

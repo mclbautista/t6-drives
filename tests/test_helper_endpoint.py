@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+from offline import OfflineTestCase
 from support import SECRET, DriveAppCase
 from t6.verbs import DriveCatalogSnapshotsInput
 
@@ -482,7 +483,7 @@ class HelperPreviewSaveAndErrorsTests(HelperEndpointCase):
         self.assertEqual(len(snaps), 1)
 
 
-class HelperRuntimeConfigTests(unittest.TestCase):
+class HelperRuntimeConfigTests(OfflineTestCase):
     def test_runtime_reads_drives_helper_token_and_compose_passes_it(self):
         compose = (Path(__file__).parents[1] / "compose.yaml").read_text()
         self.assertIn("DRIVES_HELPER_TOKEN: ${DRIVES_HELPER_TOKEN:-}", compose)

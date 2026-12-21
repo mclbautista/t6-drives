@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from offline import OfflineTestCase
 from support import SECRET, DriveAppCase
 from t6.client import Client
 
@@ -17,7 +18,7 @@ SESSION = "s" * 32
 OFFICE = "192.0.2.10"
 
 
-class DeploymentTests(unittest.TestCase):
+class DeploymentTests(OfflineTestCase):
     def test_health_is_empty_without_calling_the_api_and_loopback_authority_is_exact(self):
         with tempfile.TemporaryDirectory() as directory:
             app = create_app(Client("http://127.0.0.1:9", SECRET, timeout=1), directory + "/o.json")

@@ -3,6 +3,7 @@
 import unittest
 from datetime import UTC, date, datetime, timedelta
 
+from offline import OfflineTestCase
 from support import DriveAppCase
 from test_projects import load_projects
 
@@ -13,7 +14,7 @@ from outbox import Outbox
 NOW = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
 
 
-class HumanDateTests(unittest.TestCase):
+class HumanDateTests(OfflineTestCase):
     def test_a_date_reads_as_day_month_year_without_a_leading_zero(self):
         self.assertEqual(present.human_date("2026-11-02"), "2 Nov 2026")
         self.assertEqual(present.human_date("2026-01-15"), "15 Jan 2026")
@@ -40,7 +41,7 @@ class HumanDateTests(unittest.TestCase):
             self.assertEqual(present.full_date(value), "—")
 
 
-class RelativeAgeTests(unittest.TestCase):
+class RelativeAgeTests(OfflineTestCase):
     def age(self, value, now=NOW):
         return present.relative_age(value, now=now)
 
@@ -73,7 +74,7 @@ class RelativeAgeTests(unittest.TestCase):
         self.assertEqual(present.relative_age(two_hours), "2 h ago")
 
 
-class StatusTests(unittest.TestCase):
+class StatusTests(OfflineTestCase):
     def test_status_words_are_sentence_case(self):
         self.assertEqual(present.status_label("in custody"), "In custody")
         self.assertEqual(present.status_label("released"), "Released")

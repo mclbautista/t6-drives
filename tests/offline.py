@@ -1,5 +1,9 @@
 """Offline guard: any socket connection that is not loopback fails the test.
 
+Name lookups (`getaddrinfo`, `gethostbyname*`, `getnameinfo`) and TCP connects made on the
+test's own thread are covered. Background-thread connections and raw `sendto`/`sendmsg` calls are
+out of scope.
+
 The suite uses t6's `FakeNotion` and a local t6 API, so no test needs the network. A test
 that reaches a real host (for example api.notion.com) fails with `NetworkBlocked`.
 
@@ -9,6 +13,7 @@ that reaches a real host (for example api.notion.com) fails with `NetworkBlocked
 
 import ipaddress
 import socket
+import unittest
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -39,11 +44,20 @@ def _check(address: Any) -> None:
         )
 
 
+def _check_host(host: Any) -> None:
+    if host not in (None, "", "localhost") and not _is_loopback((host,)):
+        _check((host, 0))
+
+
 @contextmanager
 def network_blocked() -> Iterator[None]:
     real_connect = socket.socket.connect
     real_connect_ex = socket.socket.connect_ex
     real_getaddrinfo = socket.getaddrinfo
+    real_gethostbyname = socket.gethostbyname
+    real_gethostbyname_ex = socket.gethostbyname_ex
+    real_gethostbyaddr = socket.gethostbyaddr
+    real_getnameinfo = socket.getnameinfo
 
     def connect(self: socket.socket, address: Any) -> Any:
         _check(address)
@@ -54,13 +68,42 @@ def network_blocked() -> Iterator[None]:
         return real_connect_ex(self, address)
 
     def getaddrinfo(host: Any, *args: Any, **kwargs: Any) -> Any:
-        if host not in (None, "", "localhost") and not _is_loopback((host,)):
-            _check((host, 0))
+        _check_host(host)
         return real_getaddrinfo(host, *args, **kwargs)
 
+    def gethostbyname(host: str) -> Any:
+        _check_host(host)
+        return real_gethostbyname(host)
+
+    def gethostbyname_ex(host: str) -> Any:
+        _check_host(host)
+        return real_gethostbyname_ex(host)
+
+    def gethostbyaddr(host: str) -> Any:
+        _check_host(host)
+        return real_gethostbyaddr(host)
+
+    def getnameinfo(sockaddr: Any, flags: int) -> Any:
+        _check(sockaddr)
+        return real_getnameinfo(sockaddr, flags)
+
     with (
+        patch.object(socket, "gethostbyname", gethostbyname),
+        patch.object(socket, "gethostbyname_ex", gethostbyname_ex),
+        patch.object(socket, "gethostbyaddr", gethostbyaddr),
+        patch.object(socket, "getnameinfo", getnameinfo),
         patch.object(socket.socket, "connect", connect),
         patch.object(socket.socket, "connect_ex", connect_ex),
         patch.object(socket, "getaddrinfo", getaddrinfo),
     ):
         yield
+
+
+class OfflineTestCase(unittest.TestCase):
+    """A TestCase that blocks the network under unittest, which does not load conftest.py."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        blocked = network_blocked()
+        blocked.__enter__()
+        self.addCleanup(blocked.__exit__, None, None, None)

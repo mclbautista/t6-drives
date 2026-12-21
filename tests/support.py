@@ -12,7 +12,6 @@ import os
 import re
 import tempfile
 import threading
-import unittest
 from datetime import datetime
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -21,7 +20,7 @@ from unittest.mock import patch
 
 from flask import Flask
 from flask.testing import FlaskClient
-from offline import network_blocked
+from offline import OfflineTestCase
 from playwright.sync_api import (
     Browser,
     BrowserContext,
@@ -335,17 +334,14 @@ class SyntheticAPI:
         )
 
 
-class DriveAppCase(unittest.TestCase):
+class DriveAppCase(OfflineTestCase):
     """The app on a temporary outbox, against `self.api`; `self.web` is its Flask test client."""
 
     app: Flask
     web: FlaskClient
 
     def setUp(self) -> None:
-        # unittest runs (the macOS helper suite) do not load conftest.py, so block the network here.
-        blocked = network_blocked()
-        blocked.__enter__()
-        self.addCleanup(blocked.__exit__, None, None, None)
+        super().setUp()
         env = patch.dict(
             os.environ,
             {

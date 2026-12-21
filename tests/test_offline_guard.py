@@ -1,11 +1,10 @@
 import socket
-import unittest
 
-from offline import NetworkBlocked
+from offline import NetworkBlocked, OfflineTestCase
 from support import DriveAppCase
 
 
-class OfflineGuardTest(unittest.TestCase):
+class OfflineGuardTest(OfflineTestCase):
     def test_real_network_call_fails_with_clear_message(self) -> None:
         with self.assertRaisesRegex(NetworkBlocked, "Real network call blocked.*api.notion.com"):
             socket.create_connection(("api.notion.com", 443), timeout=1)
@@ -13,6 +12,23 @@ class OfflineGuardTest(unittest.TestCase):
     def test_blocked_by_address_too(self) -> None:
         with self.assertRaisesRegex(NetworkBlocked, "Real network call blocked"):
             socket.socket().connect(("203.0.113.5", 443))
+
+    def test_name_lookups_are_blocked(self) -> None:
+        lookups = (
+            lambda: socket.gethostbyname("api.notion.com"),
+            lambda: socket.gethostbyname_ex("api.notion.com"),
+            lambda: socket.gethostbyaddr("203.0.113.5"),
+            lambda: socket.getnameinfo(("203.0.113.5", 443), 0),
+            lambda: socket.getaddrinfo("api.notion.com", 443),
+        )
+        for lookup in lookups:
+            with self.assertRaisesRegex(NetworkBlocked, "Real network call blocked"):
+                lookup()
+
+    def test_loopback_lookups_are_allowed(self) -> None:
+        socket.gethostbyname("localhost")
+        socket.gethostbyaddr("127.0.0.1")
+        socket.getnameinfo(("127.0.0.1", 80), 0)
 
     def test_loopback_is_allowed(self) -> None:
         with socket.socket() as server:
@@ -38,3 +54,11 @@ class UnittestRunGuardTest(DriveAppCase):
     def test_real_network_call_fails_in_a_drive_app_case(self) -> None:
         with self.assertRaises(NetworkBlocked):
             socket.create_connection(("api.notion.com", 443), timeout=1)
+
+
+class PlainTestCaseGuardTest(OfflineTestCase):
+    """Plain TestCases (no DriveAppCase) are guarded under unittest too."""
+
+    def test_real_network_call_fails_in_an_offline_test_case(self) -> None:
+        with self.assertRaises(NetworkBlocked):
+            socket.gethostbyname("api.notion.com")

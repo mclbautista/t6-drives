@@ -20,6 +20,7 @@ for _p in (str(REPO_ROOT), str(TESTS_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from offline import OfflineTestCase
 from support import DriveAppCase
 from t6.verbs import DriveCatalogAtInput, DriveCatalogSnapshotsInput
 from werkzeug.serving import WSGIRequestHandler, make_server
@@ -36,7 +37,7 @@ class QuietHandler(WSGIRequestHandler):
         pass
 
 
-class HelperStaticTests(unittest.TestCase):
+class HelperStaticTests(OfflineTestCase):
     def test_no_python_anywhere_in_helper_and_shell_syntax_is_valid(self) -> None:
         files = sorted(p for p in HELPER_DIR.iterdir() if p.is_file())
         names = {p.name for p in files}

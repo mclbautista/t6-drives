@@ -22,15 +22,26 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 2
+          fetch-depth: 0
       - id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
+          # Fail closed: any problem computing the diff runs the macOS helper job.
+          if [ "$EVENT_NAME" != "pull_request" ]; then
             echo "macos=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          git fetch origin "${{ github.base_ref }}" --depth=1 || true
-          if git diff --name-only "origin/${{ github.base_ref }}...HEAD" | grep -qE '(^tests/test_helper_macos\.py$|^helper/|^macos/|^requirements.*\.lock$|^pyproject\.toml$|^\.github/workflows/ci\.yml$)'; then
+          if ! git fetch origin "$BASE_REF"; then
+            echo "macos=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! files=$(git diff --name-only "origin/$BASE_REF...HEAD"); then
+            echo "macos=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if printf '%s\n' "$files" | grep -qE '(^tests/test_helper_macos\.py$|^helper/|^macos/|^requirements.*\.lock$|^pyproject\.toml$|^\.github/workflows/ci\.yml$)'; then
             echo "macos=true" >> "$GITHUB_OUTPUT"
           else
             echo "macos=false" >> "$GITHUB_OUTPUT"
@@ -47,8 +58,8 @@ jobs:
       - run: |
           uv venv --python 3.12
           uv pip install --python .venv/bin/python -r requirements.lock -r requirements-dev.lock
-      - run: .venv/bin/ruff check app.py gateway.py forms.py outbox.py custody.py catalog.py shipments.py reload.py runtime.py glossary.py present.py movement_photos.py attention.py today.py drives.py drive_page.py batch.py people.py projects.py log.py undo.py tools tests
-      - run: .venv/bin/ruff format --check app.py gateway.py forms.py outbox.py custody.py catalog.py shipments.py reload.py runtime.py glossary.py present.py movement_photos.py attention.py today.py drives.py drive_page.py batch.py people.py projects.py log.py undo.py tools tests
+      - run: .venv/bin/ruff check .
+      - run: .venv/bin/ruff format --check .
       - run: .venv/bin/mypy
       - run: .venv/bin/python -m compileall -q app.py gateway.py forms.py outbox.py custody.py catalog.py shipments.py reload.py runtime.py glossary.py present.py movement_photos.py attention.py today.py drives.py drive_page.py batch.py people.py projects.py log.py undo.py tools tests
       - run: .venv/bin/python -m build
@@ -127,7 +138,7 @@ jobs:
           push: false
           tags: t6-drives:ci
           cache-from: type=gha,scope=t6-drives
-          cache-to: type=gha,scope=t6-drives,mode=max
+          cache-to: type=gha,scope=t6-drives,mode=max,ignore-error=true
       - name: Run container smoke test
         run: |
           IMAGE_ID=$(docker image inspect -f '{{.Id}}' t6-drives:ci)

@@ -419,20 +419,24 @@ def register_catalog(
                     "reason": "The t6 API is unavailable; try again later.",
                 }, 503
             except ApiRefused as refused:
-                return {"status": "invalid", "rule": refused.rule, "reason": refused.reason}, 400
+                return {
+                    "status": "invalid",
+                    "rule": refused.rule,
+                    "reason": plain(refused.reason),
+                }, 400
 
             if isinstance(outcome, Refused):
                 if outcome.rule == "catalog_order":
                     return {
                         "status": "never",
                         "rule": "catalog_order",
-                        "reason": outcome.reason,
+                        "reason": plain(outcome.reason),
                     }, 409
                 status_code = 409 if outcome.rule in ("custody", "drive_changed") else 400
                 return {
                     "status": "invalid",
                     "rule": outcome.rule,
-                    "reason": outcome.reason,
+                    "reason": plain(outcome.reason),
                 }, status_code
             reason = (
                 "The t6 API gave an answer this app cannot use."

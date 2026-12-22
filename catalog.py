@@ -13,7 +13,6 @@ from typing import Any
 
 import segno
 from flask import Flask, abort, redirect, render_template, request
-from t6.drives import catalog_entries
 from t6.verbs import (
     Done,
     DriveCatalogAtInput,
@@ -169,7 +168,6 @@ def _helper_entries(payload: dict[str, Any]) -> list[dict[str, Any]]:
                     raise ValueError(f"{optional} must be a string.")
                 entry[optional] = value
         cleaned.append(entry)
-    catalog_entries(cleaned)
     return cleaned
 
 
@@ -368,6 +366,23 @@ def register_catalog(
                     gateway, parsed["serial"], parsed["volume_name"], parsed["label"]
                 )
                 if drive is None:
+                    # The API refuses a bad manifest before it looks for the Drive.
+                    probe = gateway.preview(
+                        "drive_catalog_snapshot",
+                        {
+                            "drive": "",
+                            "captured_on": parsed["captured_on"],
+                            "root_path": parsed["root_path"],
+                            "entries": parsed["entries"],
+                        },
+                        parsed["key"],
+                    )
+                    if isinstance(probe, Refused) and probe.rule == "input":
+                        return {
+                            "status": "invalid",
+                            "rule": probe.rule,
+                            "reason": probe.reason,
+                        }, 400
                     return {"status": "no_drive", "reason": "No matching Drive found."}, 422
                 drive_id = str(drive["id"])
                 drive_label = str(drive.get("label") or "")

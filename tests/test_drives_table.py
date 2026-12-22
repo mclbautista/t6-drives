@@ -170,7 +170,7 @@ class FilterTests(TableCase):
     def test_without_the_overdue_answer_the_view_names_no_number(self):
         from unittest.mock import patch
 
-        from t6.server.app import Response
+        from t6.apps.server.app import Response
 
         self.seed()
         original = self.api.api

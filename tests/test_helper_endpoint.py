@@ -501,11 +501,15 @@ class HelperPreviewSaveAndErrorsTests(HelperEndpointCase):
                 self.api.answers[path] = Refused(
                     rule="custody", reason=self.SYSTEM_REFUSAL
                 ).model_dump(mode="json")
-                res = self.post_helper(self.scan_payload(serial="SN-X", volume_name="V", label="L"))
-                self.assertEqual(res.status_code, 400)
-                self.assertEqual(res.get_json()["status"], "invalid")
-                self.assert_plain_refusal(res.get_json(), "custody")
-                del self.api.answers[path]
+                try:
+                    res = self.post_helper(
+                        self.scan_payload(serial="SN-X", volume_name="V", label="L")
+                    )
+                    self.assertEqual(res.status_code, 400)
+                    self.assertEqual(res.get_json()["status"], "invalid")
+                    self.assert_plain_refusal(res.get_json(), "custody")
+                finally:
+                    del self.api.answers[path]
 
     def test_api_down_returns_503_try_later_and_never_queues_in_outbox(self):
         project = self.api.project("Outage Show")
@@ -517,12 +521,23 @@ class HelperPreviewSaveAndErrorsTests(HelperEndpointCase):
             self.scan_payload(serial="SN-DOWN-1", mode="preview"),
             self.scan_payload(serial="SN-DOWN-1", mode="save", idempotency_key="down-1"),
             self.scan_payload(volume_name="VOL_DOWN", mode="save", idempotency_key="down-2"),
-            self.scan_payload(serial="SN-UNKNOWN", mode="save", idempotency_key="down-3"),
         ):
             with self.subTest(payload=payload):
                 res = self.post_helper(payload)
                 self.assertEqual(res.status_code, 503)
                 self.assertEqual(res.get_json()["status"], "try_later")
+
+        # An unmatched Drive still reaches the snapshot probe, and that is the call that fails.
+        self.api.mode = "up"
+        self.api.down_paths.add("/v1/drive/catalog-snapshot")
+        self.api.requests.clear()
+        res = self.post_helper(
+            self.scan_payload(serial="SN-UNKNOWN", mode="save", idempotency_key="down-3")
+        )
+        self.assertIn("/v1/drive/catalog-snapshot", self.api.requests)
+        self.assertEqual(res.status_code, 503)
+        self.assertEqual(res.get_json()["status"], "try_later")
+        self.api.down_paths.clear()
 
         # Outbox stays completely empty.
         self.assertFalse(Path(self.outbox).exists() and json.loads(Path(self.outbox).read_text()))

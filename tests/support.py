@@ -63,6 +63,8 @@ class SyntheticAPI:
     def __init__(self, directory: str) -> None:
         self.mode = "up"
         self.requests: list[str] = []
+        # Paths that answer 503 while every other path works.
+        self.down_paths: set[str] = set()
         # Scripted HTTP answers for page cases such as an exact-match shortlist. Other calls use core.
         self.answers: dict[str, dict[str, Any]] = {}
         self.notion = FakeNotion()
@@ -109,7 +111,7 @@ class SyntheticAPI:
 
     def handle(self, request: Request) -> Response:
         self.requests.append(request.path)
-        if self.mode == "down":
+        if self.mode == "down" or request.path in self.down_paths:
             return Response(503, {"error": "unavailable"})
         if request.path in self.answers:
             return Response(200, self.answers[request.path])

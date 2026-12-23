@@ -185,7 +185,7 @@ class InventoryTests(DriveAppCase):
         import json
         from unittest.mock import patch
 
-        from t6.server.app import Response
+        from t6.apps.server.app import Response
 
         self.ids = [self.api.add_drive(label=f"Old API {i:02d}") for i in range(55)]
         original = self.api.api

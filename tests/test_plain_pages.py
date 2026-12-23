@@ -196,7 +196,7 @@ class EveryPageIsPlainTests(PlainPageCase):
         self.assertEqual(found, [])
 
     def test_a_person_is_shown_by_name_and_never_by_id_on_every_page_that_names_one(self):
-        from t6.notion.testing import title
+        from t6.integrations.notion.testing import title
 
         page = self.api.notion.add_page("contacts", {"Name": title("Invented Named Courier")})
         person = self.api.people_write(

@@ -40,7 +40,7 @@ def _check(address: Any) -> None:
     if not _is_loopback(address):
         raise NetworkBlocked(
             f"Real network call blocked: {address!r}. Tests run offline; use the fake "
-            "Notion source (t6.notion.testing.FakeNotion) or a loopback server instead."
+            "Notion source (t6.integrations.notion.testing.FakeNotion) or a loopback server instead."
         )
 
 

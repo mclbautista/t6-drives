@@ -5,8 +5,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from flask import Flask, redirect, render_template, request
-from t6.verbs import Done, DriveGetInput, DriveListInput, Preview, Refused
-from t6.vocabulary import DRIVE_ROLES
+from t6.verbs import DRIVE_ROLES, Done, DriveGetInput, DriveListInput, Preview, Refused
 
 import present
 from forms import KEEP, PLACES, finish, new_key, notice, posted_key, set_status

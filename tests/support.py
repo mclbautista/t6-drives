@@ -31,18 +31,18 @@ from playwright.sync_api import (
 from playwright.sync_api import (
     Error as PlaywrightError,
 )
+from t6.apps.server.app import Request, Response
+from t6.apps.server.http import TAILNET_BODY_LIMITS, make_server
+from t6.apps.server.queue import JobQueue
+from t6.apps.server.verbs import VerbAPI
 from t6.client import Client
-from t6.notion.source import NotionSource
-from t6.notion.testing import FakeNotion, title
-from t6.person import People
+from t6.integrations.notion.source import NotionSource
+from t6.integrations.notion.testing import FakeNotion, title
+from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.privacy import Person, Registry
-from t6.registry import Registered
-from t6.registry.sqlite import SqliteProjectRegistry
-from t6.server.app import Request, Response
-from t6.server.http import TAILNET_BODY_LIMITS, make_server
-from t6.server.queue import JobQueue
-from t6.server.verbs import VerbAPI
+from t6.projects.registry import Registered
+from t6.projects.registry.sqlite import SqliteProjectRegistry
 from t6.verbs import Done, Preview
 from werkzeug.serving import WSGIRequestHandler
 from werkzeug.serving import make_server as make_wsgi_server
@@ -63,6 +63,8 @@ class SyntheticAPI:
     def __init__(self, directory: str) -> None:
         self.mode = "up"
         self.requests: list[str] = []
+        # Paths that answer 503 while every other path works.
+        self.down_paths: set[str] = set()
         # Scripted HTTP answers for page cases such as an exact-match shortlist. Other calls use core.
         self.answers: dict[str, dict[str, Any]] = {}
         self.notion = FakeNotion()
@@ -109,7 +111,7 @@ class SyntheticAPI:
 
     def handle(self, request: Request) -> Response:
         self.requests.append(request.path)
-        if self.mode == "down":
+        if self.mode == "down" or request.path in self.down_paths:
             return Response(503, {"error": "unavailable"})
         if request.path in self.answers:
             return Response(200, self.answers[request.path])
@@ -250,9 +252,9 @@ class SyntheticAPI:
 
     def resolve_capture(self, capture: str, revision: int = 0) -> None:
         """What t6's worker does with a queued capture; the photo matcher returns no guesses."""
+        from t6.apps.worker.client import WorkerJob
         from t6.drives.capture import CaptureResolver
-        from t6.llm.testing import FakeProvider
-        from t6.worker.client import WorkerJob
+        from t6.integrations.llm.testing import FakeProvider
 
         provider = FakeProvider()
         provider.reply('{"guesses": [], "label_text": null}')

@@ -13,7 +13,6 @@ from typing import Any
 
 import segno
 from flask import Flask, abort, redirect, render_template, request
-from t6.drives import catalog_entries
 from t6.verbs import (
     Done,
     DriveCatalogAtInput,
@@ -29,7 +28,7 @@ from t6.verbs import (
 
 from forms import finish, new_key, notice, posted_key
 from gateway import ApiRefused, ApiUnavailable, Gateway, Queued, describe
-from glossary import looks_like_id
+from glossary import looks_like_id, plain
 
 # A scan of about 8,000 files is 1 to 2 MB of JSON. Every other form of this app stays at 64 KB.
 MANIFEST_BYTES = 12_000_000
@@ -169,7 +168,6 @@ def _helper_entries(payload: dict[str, Any]) -> list[dict[str, Any]]:
                     raise ValueError(f"{optional} must be a string.")
                 entry[optional] = value
         cleaned.append(entry)
-    catalog_entries(cleaned)
     return cleaned
 
 
@@ -367,16 +365,24 @@ def register_catalog(
                 drive = _match_helper_drive(
                     gateway, parsed["serial"], parsed["volume_name"], parsed["label"]
                 )
-                if drive is None:
-                    return {"status": "no_drive", "reason": "No matching Drive found."}, 422
-                drive_id = str(drive["id"])
-                drive_label = str(drive.get("label") or "")
+                drive_id = str(drive["id"]) if drive else ""
                 values = {
                     "drive": drive_id,
                     "captured_on": parsed["captured_on"],
                     "root_path": parsed["root_path"],
                     "entries": parsed["entries"],
                 }
+                if drive is None:
+                    # The API refuses a bad manifest before it looks for the Drive.
+                    probe = gateway.preview("drive_catalog_snapshot", values, parsed["key"])
+                    if isinstance(probe, Refused) and probe.rule == "input":
+                        return {
+                            "status": "invalid",
+                            "rule": probe.rule,
+                            "reason": plain(probe.reason),
+                        }, 400
+                    return {"status": "no_drive", "reason": "No matching Drive found."}, 422
+                drive_label = str(drive.get("label") or "")
                 catalog_url = request.host_url + f"drive/{drive_id}/catalog"
                 outcome: Outcome | Queued
                 if parsed["mode"] == "preview":
@@ -413,20 +419,24 @@ def register_catalog(
                     "reason": "The t6 API is unavailable; try again later.",
                 }, 503
             except ApiRefused as refused:
-                return {"status": "invalid", "rule": refused.rule, "reason": refused.reason}, 400
+                return {
+                    "status": "invalid",
+                    "rule": refused.rule,
+                    "reason": plain(refused.reason),
+                }, 400
 
             if isinstance(outcome, Refused):
                 if outcome.rule == "catalog_order":
                     return {
                         "status": "never",
                         "rule": "catalog_order",
-                        "reason": outcome.reason,
+                        "reason": plain(outcome.reason),
                     }, 409
                 status_code = 409 if outcome.rule in ("custody", "drive_changed") else 400
                 return {
                     "status": "invalid",
                     "rule": outcome.rule,
-                    "reason": outcome.reason,
+                    "reason": plain(outcome.reason),
                 }, status_code
             reason = (
                 "The t6 API gave an answer this app cannot use."

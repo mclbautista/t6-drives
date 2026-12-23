@@ -10,9 +10,10 @@ from unittest.mock import patch
 
 from offline import OfflineTestCase
 from support import SECRET, DriveAppCase
-from t6.verbs import DriveCatalogSnapshotsInput
+from t6.verbs import DriveCatalogSnapshotsInput, Refused
 
 from app import create_app
+from glossary import looks_like_id
 from runtime import application
 
 TOKEN = "synthetic-helper-token-0123456789abcdef"
@@ -71,6 +72,19 @@ class HelperEndpointCase(DriveAppCase):
             headers=req_headers,
             base_url=base_url,
         )
+
+    SYSTEM_REFUSAL = "Drive t6d_0123abcd has an assignment that cannot take this scan"
+
+    def refuse_snapshot(self, rule: str) -> None:
+        self.api.answers["/v1/drive/catalog-snapshot"] = Refused(
+            rule=rule, reason=self.SYSTEM_REFUSAL
+        ).model_dump(mode="json")
+
+    def assert_plain_refusal(self, body: dict[str, Any], rule: str) -> None:
+        self.assertEqual(body["rule"], rule)
+        self.assertFalse(looks_like_id(body["reason"]), body["reason"])
+        self.assertNotIn("assignment", body["reason"].lower())
+        self.assertIn("a Drive", body["reason"])
 
     def scan_payload(self, **overrides: Any) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -213,6 +227,26 @@ class HelperValidationTests(HelperEndpointCase):
                 body = res.get_json()
                 self.assertEqual(body["status"], "invalid")
                 self.assertTrue(body["reason"])
+
+        for entries in (
+            [{"path": "../secret", "kind": "file", "size_bytes": 1}],
+            [
+                {"path": "dup.mov", "kind": "file", "size_bytes": 1},
+                {"path": "dup.mov", "kind": "file", "size_bytes": 2},
+            ],
+        ):
+            with self.subTest(api_probed=entries):
+                body = self.post_helper(self.scan_payload(entries=entries)).get_json()
+                self.assertEqual(body["rule"], "input")
+
+    def test_manifest_refusals_for_an_unmatched_or_matched_drive_are_plain(self):
+        self.api.add_drive(label="Matched", serial="SN-MATCH-1")
+        for serial in ("", "SN-MATCH-1"):
+            with self.subTest(serial=serial):
+                self.refuse_snapshot("input")
+                res = self.post_helper(self.scan_payload(serial=serial, mode="save"))
+                self.assertEqual(res.status_code, 400)
+                self.assert_plain_refusal(res.get_json(), "input")
 
     def test_size_alias_and_default_root_path(self):
         drive = self.api.add_drive(label="Alias Drive", serial="SN-ALIAS")
@@ -441,6 +475,41 @@ class HelperPreviewSaveAndErrorsTests(HelperEndpointCase):
                     self.assertEqual(data["status"], "never")
                     self.assertEqual(data["rule"], "catalog_order")
                     self.assertTrue(data["reason"])
+                    self.assertFalse(looks_like_id(data["reason"]), data["reason"])
+                    self.assertIn("a Drive", data["reason"])
+
+    def test_refusals_from_the_api_reach_the_helper_without_ids_or_system_words(self):
+        self.api.add_drive(label="Refused Drive", serial="SN-REF-1")
+        for rule, status, label in (
+            ("custody", 409, "invalid"),
+            ("drive_changed", 409, "invalid"),
+            ("input", 400, "invalid"),
+            ("catalog_order", 409, "never"),
+        ):
+            for mode in ("preview", "save"):
+                with self.subTest(rule=rule, mode=mode):
+                    self.refuse_snapshot(rule)
+                    res = self.post_helper(self.scan_payload(serial="SN-REF-1", mode=mode))
+                    self.assertEqual(res.status_code, status)
+                    body = res.get_json()
+                    self.assertEqual(body["status"], label)
+                    self.assert_plain_refusal(body, rule)
+
+    def test_a_refused_drive_lookup_reaches_the_helper_plain(self):
+        for path in ("/v1/drive/find", "/v1/drive/list"):
+            with self.subTest(path=path):
+                self.api.answers[path] = Refused(
+                    rule="custody", reason=self.SYSTEM_REFUSAL
+                ).model_dump(mode="json")
+                try:
+                    res = self.post_helper(
+                        self.scan_payload(serial="SN-X", volume_name="V", label="L")
+                    )
+                    self.assertEqual(res.status_code, 400)
+                    self.assertEqual(res.get_json()["status"], "invalid")
+                    self.assert_plain_refusal(res.get_json(), "custody")
+                finally:
+                    del self.api.answers[path]
 
     def test_api_down_returns_503_try_later_and_never_queues_in_outbox(self):
         project = self.api.project("Outage Show")
@@ -457,6 +526,18 @@ class HelperPreviewSaveAndErrorsTests(HelperEndpointCase):
                 res = self.post_helper(payload)
                 self.assertEqual(res.status_code, 503)
                 self.assertEqual(res.get_json()["status"], "try_later")
+
+        # An unmatched Drive still reaches the snapshot probe, and that is the call that fails.
+        self.api.mode = "up"
+        self.api.down_paths.add("/v1/drive/catalog-snapshot")
+        self.api.requests.clear()
+        res = self.post_helper(
+            self.scan_payload(serial="SN-UNKNOWN", mode="save", idempotency_key="down-3")
+        )
+        self.assertIn("/v1/drive/catalog-snapshot", self.api.requests)
+        self.assertEqual(res.status_code, 503)
+        self.assertEqual(res.get_json()["status"], "try_later")
+        self.api.down_paths.clear()
 
         # Outbox stays completely empty.
         self.assertFalse(Path(self.outbox).exists() and json.loads(Path(self.outbox).read_text()))

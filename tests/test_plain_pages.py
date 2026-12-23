@@ -286,7 +286,9 @@ class EveryPageIsPlainTests(PlainPageCase):
         token, hidden = approve_new(13), self.fields("/new")
         self.api.mode = "down"
         pages.append(self.web.post("/undo", data={**hidden, "token": token}))
+        self.assertEqual(pages[-1].status_code, 202)
         pages.append(self.web.get("/outbox"))
+        self.assertIn("Undo of an Inbox choice", visible(pages[-1].get_data(as_text=True)))
         self.api.mode = "up"
         for response in pages:
             text = visible(response.get_data(as_text=True))

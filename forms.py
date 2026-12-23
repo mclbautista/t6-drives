@@ -118,17 +118,22 @@ def _signer() -> URLSafeSerializer:
     return URLSafeSerializer(current_app.secret_key or b"", salt="drives-undo")
 
 
-def set_status(text: str, undo: Sequence[tuple[str, str | None]] = ()) -> None:
+def set_status(
+    text: str,
+    undo: Sequence[tuple[str, str | None]] = (),
+    approval: tuple[str, int] | None = None,
+) -> None:
     """Remember what just changed, to say once on the next page.
 
-    `undo` lists (movement, Project it had before) to put back: the Undo button then posts a signed token that works
-    once, within ten minutes, from this session only. No pairs means the change has no Undo.
+    `undo` lists (movement, Project it had before) to put back; `approval` names the (capture, item) whose Inbox choice
+    to take back. With either, the Undo button posts a signed token that works once, within ten minutes, from this
+    session only. With neither, the change has no Undo.
     """
     status: dict[str, Any] = {"text": text}
-    if undo:
+    if undo or approval:
         nonce = secrets.token_hex(8)
         status["token"] = _signer().dumps(
-            {"n": nonce, "t": clock(), "u": [list(pair) for pair in undo]}
+            {"n": nonce, "t": clock(), "u": [list(pair) for pair in undo], "a": approval}
         )
         session["undo_live"] = [*session.get("undo_live", []), nonce][-UNDO_LIVE:]
     session["status"] = status
@@ -140,14 +145,20 @@ def take_status() -> dict[str, Any] | None:
     return found if isinstance(found, dict) else None
 
 
-def redeem_undo(token: str) -> tuple[str, list[tuple[str, str | None]]] | str:
-    """The nonce and the (movement, Project to put back) pairs of a good token, which can then never be used again; or why not."""
+def redeem_undo(
+    token: str,
+) -> tuple[str, list[tuple[str, str | None]], tuple[str, int] | None] | str:
+    """What a good token names, which can then never be used again; or why not.
+
+    That is its nonce, the (movement, Project to put back) pairs, and the (capture, item) of an Inbox choice.
+    """
     try:
         payload = _signer().loads(token)
         nonce, issued, pairs = payload["n"], float(payload["t"]), payload["u"]
         undo = [
             (str(movement), None if before is None else str(before)) for movement, before in pairs
         ]
+        approval = None if payload["a"] is None else (str(payload["a"][0]), int(payload["a"][1]))
     except (BadSignature, KeyError, TypeError, ValueError):
         return "This Undo is not valid. Nothing was changed."
     if clock() - issued > UNDO_SECONDS:
@@ -156,7 +167,7 @@ def redeem_undo(token: str) -> tuple[str, list[tuple[str, str | None]]] | str:
     if nonce not in live:
         return "This Undo was already used, or is not for this browser. Nothing was changed."
     session["undo_live"] = [n for n in live if n != nonce]
-    return nonce, undo
+    return nonce, undo, approval
 
 
 PLACES = ("TABLE", "CABINET", "SHELF", "BOX")

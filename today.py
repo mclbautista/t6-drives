@@ -3,6 +3,7 @@
 import base64
 import binascii
 import hashlib
+import json
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -12,7 +13,7 @@ from t6.verbs import Done, DriveCaptureReadInput, DriveGetInput, DriveReloadRepo
 import present
 from attention import attention, listed_before
 from drives import DRIVE_FILTERS
-from forms import ID, finish, new_key, notice, posted_key, set_status
+from forms import ID, finish, new_key, notice, posted_key, set_status, sub_key
 from gateway import ApiRefused, ApiUnavailable, Gateway, Queued, describe
 
 PHOTO_TYPES = ("image/png", "image/jpeg", "image/webp")
@@ -209,18 +210,23 @@ def register_today(app: Flask, gateway: Gateway, csrf: Callable[[], str]) -> Non
         }
         before = listed_before(gateway)
         order = [f"{i['capture']}-{i['item']}" for i in before["items"]] if before else []
-        outcome = gateway.submit("drive_approve", values, posted_key(request.form))
+        # One form holds several choices, and the API takes a key for one request only: a key per choice.
+        key = sub_key(
+            posted_key(request.form),
+            json.dumps([values["choice"], values["drive"], values["typed"]]),
+        )
+        outcome = gateway.submit("drive_approve", values, key)
 
         def done(result: Done) -> str:
-            # The one verb that takes an approval back, `drive capture undo`, is for the gateway only,
-            # and `movement correct` cannot remove the movement an approval made: approving has no Undo.
+            state = result.result["state"]
             set_status(
                 {
                     "approved": "Approved. The item is no longer waiting.",
                     "not_a_drive": "Marked as not a drive.",
                     "open": "Left waiting. You can choose later.",
                     "closed": "This item is closed.",
-                }[result.result["state"]]
+                }[state],
+                approval=(capture_id, item) if state in ("approved", "not_a_drive") else None,
             )
             return next_target("item-approve-", order, f"{capture_id}-{item}", "/#approve")
 

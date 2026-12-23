@@ -265,6 +265,36 @@ class EveryPageIsPlainTests(PlainPageCase):
             found += [w for w in BANNED if w in text.lower()]
         self.assertEqual(found, [])
 
+    def test_the_undo_of_an_inbox_choice_is_plain_done_refused_and_queued(self):
+        def approve_new(message: int) -> str:
+            capture = self.api.waiting_capture(f"IN\nSynthetic undo {message}", message=message)
+            self.submit(f"/inbox/{capture}/0/approve", form="/", choice="new")
+            found = re.search(r'name="token" value="([^"]+)"', self.text("/"))
+            assert found is not None
+            return found.group(1)
+
+        def undo(token: str):
+            return self.submit("/undo", form="/new", token=token)
+
+        done = undo(approve_new(11))
+        pages = [self.web.get(done.headers["Location"])]
+        token = approve_new(12)
+        made = next(d for d in self.api.drives() if d["label"] == "Synthetic undo 12")
+        self.api.edit_drive(made["id"], brand="Invented Brand")
+        pages.append(undo(token))
+        self.assertEqual(pages[-1].status_code, 409)
+        token, hidden = approve_new(13), self.fields("/new")
+        self.api.mode = "down"
+        pages.append(self.web.post("/undo", data={**hidden, "token": token}))
+        self.assertEqual(pages[-1].status_code, 202)
+        pages.append(self.web.get("/outbox"))
+        self.assertIn("Undo of an Inbox choice", visible(pages[-1].get_data(as_text=True)))
+        self.api.mode = "up"
+        for response in pages:
+            text = visible(response.get_data(as_text=True))
+            self.assertEqual(ID_PATTERN.findall(text), [])
+            self.assertEqual([w for w in BANNED if w in text.lower()], [])
+
     def test_ids_stay_in_links_and_the_page_still_works(self):
         html = self.text("/drives")
         self.assertIn(f'href="/drive/{self.drive}"', html)

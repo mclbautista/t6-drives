@@ -1,11 +1,16 @@
 """Focus on the next item after an action, and the plain-words status line with a single-use Undo."""
 
+import json
 import re
+from pathlib import Path
 from unittest.mock import patch
 
-from t6.verbs import Done, MovementListInput
-from test_plain_pages import visible
+from t6.apps.server.app import Response
+from t6.verbs import Done, DriveInboxInput, DriveReleaseInput, MovementListInput
+from test_plain_pages import ID_PATTERN, visible
 from test_today import TodayCase, rows_of
+
+from app import create_app
 
 SHEET_NAME = "Synthetic Sheet Name"
 
@@ -142,13 +147,6 @@ class StatusLineTests(SheetNamedCase):
         html = self.text(page)
         self.assertIn("Ended. The Project use stays in the history.", status_of(html))
         self.assertNotIn("Undo", html)
-        self.assertNotIn("/undo", html)
-
-    def test_approving_says_so_but_has_no_undo_because_no_verb_can_reverse_it(self):
-        capture = self.api.waiting_capture("IN\nSynthetic undo case")
-        self.submit(f"/inbox/{capture}/0/approve", form="/", choice="new")
-        html = self.text("/")
-        self.assertIn("Approved.", status_of(html))
         self.assertNotIn("/undo", html)
 
     def test_recycle_and_retire_keep_their_confirm_pages_and_never_offer_undo(self):
@@ -291,3 +289,210 @@ class UndoTests(SheetNamedCase):
         self.assertIn("Project", self.text("/outbox"))
         self.assertEqual(self.chain(drive)[-1]["project"]["text"], SHEET_NAME)  # lands once
         self.assertEqual(len(self.chain(drive)), 3)
+
+
+class ApprovalUndoCase(TodayCase):
+    def undo(self, token: str, web=None):
+        web = web or self.web
+        with web.session_transaction() as held:
+            csrf = held["csrf"]
+        return web.post("/undo", data={"csrf": csrf, "token": token})
+
+    def approve(self, choice: str = "new", text: str = "Synthetic undo case") -> str:
+        capture = self.api.waiting_capture("IN\n" + text)
+        response = self.submit(f"/inbox/{capture}/0/approve", form="/", choice=choice)
+        self.assertEqual(response.status_code, 303)
+        return capture
+
+    def waiting(self, capture: str) -> bool:
+        items = self.api.read("drive_inbox", DriveInboxInput)["items"]
+        return any(item["capture"] == capture for item in items)
+
+
+class ApprovalUndoTests(ApprovalUndoCase):
+    def test_approved_and_not_a_drive_offer_undo(self):
+        for message, (choice, said, offered) in enumerate(
+            (
+                ("new", "Approved.", True),
+                ("not_a_drive", "Marked as not a drive.", True),
+                ("none", "Left waiting.", False),
+            ),
+            1,
+        ):
+            capture = self.api.waiting_capture("IN\nSynthetic " + choice, message=message)
+            self.submit(f"/inbox/{capture}/0/approve", form="/", choice=choice)
+            html = self.text("/")
+            self.assertIn(said, status_of(html))
+            self.assertEqual("Undo" in status_of(html), offered)
+            self.assertEqual('action="/undo"' in html, offered)
+
+    def test_one_press_puts_the_item_back_and_says_so(self):
+        for message, choice in enumerate(("new", "not_a_drive"), 1):
+            capture = self.api.waiting_capture("IN\nSynthetic " + choice, message=message)
+            self.submit(f"/inbox/{capture}/0/approve", form="/", choice=choice)
+            response = self.undo(undo_token(self.text("/")))
+            self.assertEqual(response.status_code, 303)
+            self.assertEqual(response.headers["Location"], f"/#item-approve-{capture}-0")
+            html = self.text("/")
+            self.assertIn("Undone. The item is waiting to be approved again.", status_of(html))
+            self.assertNotIn("/undo", html)
+            self.assertIn(f'id="item-approve-{capture}-0"', html)
+            self.assertTrue(self.waiting(capture))
+        self.assertEqual(self.api.drives(), [])  # the Drive that "new" made is gone
+
+    def test_a_newer_record_refuses_the_undo_with_the_reason_in_plain_words(self):
+        capture = self.approve()
+        token = undo_token(self.text("/"))
+        project = self.api.project("Synthetic later project")
+        drive = self.only_drive()["id"]
+        self.api.write(
+            "drive_release",
+            DriveReleaseInput,
+            drives=[drive],
+            project=project,
+            party="Invented Recipient",
+            party_kind="contact",
+        )
+        before = self.api.drive(drive)
+        response = self.undo(token)
+        self.assertEqual(response.status_code, 409)
+        text = visible(response.get_data(as_text=True))
+        self.assertIn("Not undone: Cannot undo since this Approval", text)
+        self.assertIn("Synthetic undo case has a later", text)
+        self.assertNotIn("custody event", text)
+        self.assertNotRegex(text, ID_PATTERN)
+        self.assertEqual(self.api.drive(drive), before)
+        self.assertFalse(self.waiting(capture))
+
+    def test_the_button_works_once(self):
+        capture = self.approve()
+        token = undo_token(self.text("/"))
+        self.api.requests.clear()
+        self.assertEqual(self.undo(token).status_code, 303)
+        self.assertIn("/v1/drive/approve/undo", self.api.requests)
+        self.api.requests.clear()
+        replay = self.undo(token)
+        self.assertEqual(replay.status_code, 400)
+        self.assertIn("already used", replay.get_data(as_text=True))
+        self.assertNotIn("/v1/drive/approve/undo", self.api.requests)
+        self.assertTrue(self.waiting(capture))
+
+    def test_the_old_form_sent_again_after_an_undo_does_not_approve_again(self):
+        capture = self.api.waiting_capture("IN\nSynthetic late retry")
+        url = f"/inbox/{capture}/0/approve"
+        hidden = self.fields("/")
+        self.submit(url, hidden=hidden, choice="new")
+        self.undo(undo_token(self.text("/")))
+        self.submit(url, hidden=hidden, choice="new")
+        self.assertTrue(self.waiting(capture))
+        self.assertEqual(self.api.drives(), [])
+
+
+class ApprovalUndoOutboxTests(ApprovalUndoCase):
+    def test_an_undo_while_the_api_is_down_waits_to_send_and_lands_once(self):
+        capture = self.approve()
+        token = undo_token(self.text("/"))
+        self.api.mode = "down"
+        self.assertEqual(self.undo(token).status_code, 202)
+        outbox = visible(self.text("/outbox"))
+        self.assertIn("Undo of an Inbox choice", outbox)
+        self.assertNotIn("item=", outbox)
+        self.assertNotRegex(outbox, ID_PATTERN)
+        self.api.mode = "up"
+        self.assertIn("Nothing is waiting", self.text("/outbox"))
+        self.assertTrue(self.waiting(capture))
+        self.assertEqual(self.api.drives(), [])
+
+    def test_an_undo_waits_behind_a_queued_approval_of_the_same_item(self):
+        web = create_app(self.api.client(), self.outbox, retry_interval=3600).test_client()
+        capture = self.api.waiting_capture("IN\nSynthetic ordered case")
+        url = f"/inbox/{capture}/0/approve"
+        page = web.get("/").get_data(as_text=True)
+        fields = dict(re.findall(r'<input type="hidden" name="(csrf|key)" value="([^"]*)"', page))
+        self.assertEqual(web.post(url, data={**fields, "choice": "new"}).status_code, 303)
+        token = undo_token(web.get("/").get_data(as_text=True))
+        # The same form sent a second time while the API is down.
+        self.api.mode = "down"
+        self.assertEqual(web.post(url, data={**fields, "choice": "new"}).status_code, 202)
+        self.api.mode = "up"
+        self.assertEqual(self.undo(token, web).status_code, 202)
+        entries = json.loads(Path(self.outbox).read_text())["entries"]
+        self.assertEqual([e["verb"] for e in entries], ["drive_approve", "drive_approve_undo"])
+        self.text("/outbox")  # the other app retries at once: oldest first
+        self.assertIn("Nothing is waiting", self.text("/outbox"))
+        self.assertTrue(self.waiting(capture))
+        self.assertEqual(self.api.drives(), [])
+
+    def held_app(self):
+        """A second app on the same outbox that does not retry by itself."""
+        return create_app(self.api.client(), self.outbox, retry_interval=3600).test_client()
+
+    def queued_undo(self, web) -> tuple[str, str, dict[str, str]]:
+        """Approve as "new", then press Undo while the API is down; the API is back on return."""
+        capture = self.api.waiting_capture("IN\nSynthetic queued undo")
+        url = f"/inbox/{capture}/0/approve"
+        page = web.get("/").get_data(as_text=True)
+        fields = dict(re.findall(r'<input type="hidden" name="(csrf|key)" value="([^"]*)"', page))
+        self.assertEqual(web.post(url, data={**fields, "choice": "new"}).status_code, 303)
+        token = undo_token(web.get("/").get_data(as_text=True))
+        self.api.mode = "down"
+        self.assertEqual(self.undo(token, web).status_code, 202)
+        self.api.mode = "up"
+        return capture, url, fields
+
+    def test_a_new_choice_waits_behind_a_queued_undo_of_the_same_item(self):
+        web = self.held_app()
+        capture, url, fields = self.queued_undo(web)
+        response = web.post(url, data={**fields, "choice": "not_a_drive"})
+        self.assertEqual(response.status_code, 202)
+        self.assertIn("Nothing is waiting", self.text("/outbox"))  # this app retries at once
+        self.assertFalse(self.waiting(capture))  # the new choice landed after the undo
+        self.assertEqual(self.api.drives(), [])
+
+    def test_a_queued_undo_does_not_hold_back_another_item(self):
+        web = self.held_app()
+        self.queued_undo(web)
+        other = self.api.waiting_capture("IN\nSynthetic other case", message=2)
+        page = web.get("/").get_data(as_text=True)
+        fields = dict(re.findall(r'<input type="hidden" name="(csrf|key)" value="([^"]*)"', page))
+        response = web.post(f"/inbox/{other}/0/approve", data={**fields, "choice": "not_a_drive"})
+        self.assertEqual(response.status_code, 303)
+        self.assertFalse(self.waiting(other))
+
+    def test_a_queued_undo_refused_on_retry_shows_why_and_the_item_stays_approved(self):
+        capture, _url, _fields = self.queued_undo(self.held_app())
+        drive = self.only_drive()["id"]
+        self.api.write(
+            "drive_release",
+            DriveReleaseInput,
+            drives=[drive],
+            project=self.api.project("Synthetic later project"),
+            party="Invented Recipient",
+            party_kind="contact",
+        )
+        outbox = visible(self.text("/outbox"))
+        self.assertIn("Failed: Undo of an Inbox choice", outbox)
+        self.assertIn("Synthetic queued undo has a later", outbox)
+        self.assertNotIn("custody event", outbox)
+        self.assertNotRegex(outbox, ID_PATTERN)
+        self.assertFalse(self.waiting(capture))
+        self.assertEqual(len(self.api.drives()), 1)
+
+    def test_an_undo_whose_answer_was_lost_is_recorded_once(self):
+        capture = self.approve()
+        token = undo_token(self.text("/"))
+        real = self.api.api
+
+        def lose(request):
+            """The undo is done, then its answer is lost. It has no confirm, so "lost" mode misses it."""
+            response = real(request)
+            if request.path == "/v1/drive/approve/undo":
+                return Response(503, {"error": "lost"})
+            return response
+
+        with patch.object(self.api, "api", lose):
+            self.assertEqual(self.undo(token).status_code, 202)
+        self.assertTrue(self.waiting(capture))  # it did land, the app just never heard
+        self.assertIn("Nothing is waiting", self.text("/outbox"))
+        self.assertTrue(self.waiting(capture))
+        self.assertEqual(self.api.drives(), [])

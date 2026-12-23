@@ -17,6 +17,7 @@ from t6.verbs import (
     Done,
     DriveAddInput,
     DriveApproveInput,
+    DriveApproveUndoInput,
     DriveAssignInput,
     DriveCaptureInput,
     DriveCatalogSnapshotInput,
@@ -49,6 +50,7 @@ WRITES: dict[str, type[BaseModel]] = {
     "contact_create": ContactCreateInput,
     "drive_add": DriveAddInput,
     "drive_approve": DriveApproveInput,
+    "drive_approve_undo": DriveApproveUndoInput,
     "drive_edit": DriveEditInput,
     "drive_promote_serial": DrivePromoteSerialInput,
     "drive_assign": DriveAssignInput,
@@ -70,6 +72,8 @@ WRITES: dict[str, type[BaseModel]] = {
 # cannot take is not queued: the custodian uploads it again, and the same form key keeps it one write.
 # A photo is the same: the custodian adds it again when the API is back.
 NOT_QUEUED = {"drive_catalog_snapshot", "movement_photo_add", "movement_photo_delete"}
+# Writes to one Inbox Item: a later one never overtakes one that is still waiting.
+ITEM_WRITES = {"drive_approve", "drive_approve_undo"}
 RELOAD_SECONDS = 300.0  # reading every tab of the sheets takes the API minutes
 SLOW_SECONDS = 60.0  # saving a scan of thousands of files takes the API longer than a form edit
 
@@ -252,12 +256,25 @@ class Gateway:
             raise ApiUnavailable
         return outcome
 
+    def _item_waits(self, method: str, values: dict[str, Any]) -> bool:
+        """Whether an earlier write to the same Inbox Item is still waiting to be sent."""
+        return method in ITEM_WRITES and any(
+            entry["state"] == "queued"
+            and entry["verb"] in ITEM_WRITES
+            and (entry["inputs"]["capture"], entry["inputs"]["item"])
+            == (values["capture"], values["item"])
+            for entry in self.outbox.entries()
+        )
+
     def submit(self, method: str, values: dict[str, Any], key: str) -> Outcome | Queued:
         """A write. When the API cannot be reached it is queued, and sent again later with the same key."""
         try:
             WRITES[method](**values, idempotency_key=key)
         except ValidationError:
             return Refused(rule="input", reason="Check the values entered.")
+        if self._item_waits(method, values):
+            self.outbox.add(method, values, key)
+            return Queued()
         outcome = self._send(method, values, key)
         if isinstance(outcome, Unavailable) and method in NOT_QUEUED:
             raise ApiUnavailable

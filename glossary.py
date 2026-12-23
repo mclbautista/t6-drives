@@ -47,6 +47,7 @@ VERB_WORDS = {
     "contact_create": "New person",
     "drive_add": "New Drive",
     "drive_approve": "Inbox choice",
+    "drive_approve_undo": "Undo of an Inbox choice",
     "drive_edit": "Change to a Drive",
     "drive_promote_serial": CONFIRM_SERIAL,
     "drive_assign": "Start " + PROJECT_USE,
@@ -102,6 +103,6 @@ def waiting_entry(entry: Mapping[str, Any]) -> dict[str, Any]:
         for name, value in entry["inputs"].items()
         if isinstance(value, (str, int, float))
         and not looks_like_id(str(value))
-        and not (entry["verb"] == "drive_approve" and name == "item")
+        and not (entry["verb"] in ("drive_approve", "drive_approve_undo") and name == "item")
     ]
     return {**entry, "what": VERB_WORDS.get(entry["verb"], "A change"), "shown": shown}

@@ -87,6 +87,12 @@ t6 is pinned to core main commit `06ed6ce0fcd22c1fe1bdad387a4586b900b3d164` in t
 
 A scan manifest of about 8,000 files is 1 to 2 MB, so only `POST /drive/<id>/catalog` and `POST /helper/catalog` accept a body up to 12 MB (every other form stays at 64 KB, and the Host check runs first, plus Origin and CSRF on browser forms). A scan the API cannot take is not queued, because the Outbox page would print the whole manifest; the page says the API is unavailable, and uploading again is the same write. The app waits up to 60 seconds for the API to save a scan. The t6 API accepts that large request on its tailnet listener only.
 
+The referee (`.github/workflows/referee.yml`, shared from t6-core) fails a pull
+request that weakens its tests or changes CI; the owner's `referee-ok` label
+passes it. GitHub blocks its event, `pull_request_target`, in public repositories
+by default, so it needs the Actions policy under Settings > Actions > Policies.
+Without that policy the run ends as "Startup failure".
+
 ## Helper endpoint
 
 `POST /helper/catalog` accepts JSON scan uploads from the custodian Mac helper outside the browser form flow (no CSRF form token, session cookie, or `Origin` check; the `Host` check and 12 MB limit still apply):

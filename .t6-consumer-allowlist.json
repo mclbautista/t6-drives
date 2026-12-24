@@ -1,0 +1,26 @@
+[
+  {
+    "name": "test support uses t6 internals (ADR 0002 rule 1 exception, mclbautista/t6-drives#96)",
+    "file": "tests/support.py",
+    "rule": "t6-import",
+    "expires": "never"
+  },
+  {
+    "name": "test support uses the t6 Notion and LLM fakes",
+    "file": "tests/support.py",
+    "rule": "adapter-import",
+    "expires": "never"
+  },
+  {
+    "name": "test support sets a synthetic Notion token for the in-process API",
+    "file": "tests/support.py",
+    "rule": "credential",
+    "expires": "never"
+  },
+  {
+    "name": "offline guard test data names a provider host to prove it is blocked",
+    "file": "tests/test_offline_guard.py",
+    "rule": "direct-http",
+    "expires": "never"
+  }
+]

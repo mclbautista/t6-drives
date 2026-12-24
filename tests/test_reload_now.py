@@ -5,11 +5,9 @@ The API reads its sheets through `configured_sources`; here that gives two small
 
 import re
 from datetime import datetime
-from unittest.mock import patch
 
 from openpyxl import Workbook  # type: ignore[import-untyped]
-from support import DriveAppCase
-from t6.drives.sheets import WorkbookSheetSource
+from support import DriveAppCase, WorkbookSheetSource, patch_sheet_sources
 from t6.verbs import DriveListInput
 
 TAB = "Synthetic reload show"
@@ -19,9 +17,7 @@ class ReloadCase(DriveAppCase):
     def setUp(self):
         super().setUp()
         self.sheet_rows: list[tuple[str, str]] = [("Synthetic sheet drive", "SYN-SHEET-1")]
-        sources = patch(
-            "t6.drives.sheets.configured_sources", side_effect=lambda environ: self.sources()
-        )
+        sources = patch_sheet_sources(self.sources)
         sources.start()
         self.addCleanup(sources.stop)
 
@@ -51,10 +47,7 @@ class ReloadCase(DriveAppCase):
         return sorted(d["label"] for d in self.api.read("drive_list", DriveListInput)["drives"])
 
     def go_live(self) -> None:
-        """Live mode is the T6_DRIVE_LIVE setting read when the API starts (t6 ADR 0010)."""
-        from t6.drives.practice import apply_live_setting
-
-        apply_live_setting(self.api.registry, {"T6_DRIVE_LIVE": "true"})
+        self.api.go_live()
 
     def confirm_form(self, html: str) -> dict[str, str]:
         found = re.search(r'<form[^>]*action="/exceptions/reload".*?</form>', html, re.DOTALL)

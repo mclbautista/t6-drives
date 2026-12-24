@@ -166,7 +166,7 @@ class KeyboardBrowserTest(BrowserCase):
         expect(page.get_by_role("status")).to_contain_text("Marked as not a drive")
         self.assertEqual(self.active_id(), ids[1])
         self.press("s")
-        self.assertEqual(page.locator("[data-capture]").count(), 3)
+        expect(page.locator("[data-capture]")).to_have_count(3)
         self.assertEqual(self.active_id(), ids[2])
 
     def test_n_starts_a_new_drive_and_t_opens_the_typed_box_on_the_focused_post(self):

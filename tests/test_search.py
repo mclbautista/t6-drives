@@ -84,8 +84,6 @@ class SearchTests(DriveAppCase):
         self.assertEqual(self.only_drive()["serial"], "SYN-NEW-SERIAL")
 
     def test_practice_tag_follows_the_api_on_every_page(self):
-        from t6.drives.practice import apply_live_setting
-
         banner = '<span class="tag">PRACTICE</span>'
         drive = self.api.add_drive(label="Synthetic practice drive")
         pages = [
@@ -105,7 +103,7 @@ class SearchTests(DriveAppCase):
         for url in pages:
             self.assertIn(banner, self.text(url), url)
         # Going live is the T6_DRIVE_LIVE setting read when the API starts (t6 ADR 0010).
-        apply_live_setting(self.api.registry, {"T6_DRIVE_LIVE": "true"})
+        self.api.go_live()
         self.assertFalse(self.api.read("drive_list", DriveListInput)["practice"])
         final_drive = drive
         for url in (

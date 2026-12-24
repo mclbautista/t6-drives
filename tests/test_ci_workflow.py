@@ -82,6 +82,9 @@ class WorkflowShapeTests(unittest.TestCase):
     def test_cache_write_denial_does_not_fail_the_container_build(self):
         self.assertRegex(WORKFLOW, r"cache-to: .*ignore-error=true")
 
+    def test_every_pull_request_runs_the_consumer_check(self):
+        self.assertIn("      - run: .venv/bin/t6 admin consumer-check .\n", WORKFLOW)
+
     def test_lint_covers_the_whole_repo(self):
         self.assertIn(".venv/bin/ruff check .\n", WORKFLOW)
         self.assertIn(".venv/bin/ruff format --check .\n", WORKFLOW)

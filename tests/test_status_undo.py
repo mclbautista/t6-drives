@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 from unittest.mock import patch
 
-from t6.apps.server.app import Response
+from support import Response
 from t6.verbs import Done, DriveInboxInput, DriveReleaseInput, MovementListInput
 from test_plain_pages import ID_PATTERN, visible
 from test_today import TodayCase, rows_of

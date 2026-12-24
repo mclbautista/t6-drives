@@ -60,6 +60,7 @@ jobs:
           uv pip install --python .venv/bin/python -r requirements.lock -r requirements-dev.lock
       - run: .venv/bin/ruff check .
       - run: .venv/bin/ruff format --check .
+      - run: .venv/bin/t6 admin consumer-check .
       - run: .venv/bin/mypy
       - run: .venv/bin/python -m compileall -q app.py gateway.py forms.py outbox.py custody.py catalog.py shipments.py reload.py runtime.py glossary.py present.py movement_photos.py attention.py today.py drives.py drive_page.py batch.py people.py projects.py log.py undo.py tools tests
       - run: .venv/bin/python -m build

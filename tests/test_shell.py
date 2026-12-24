@@ -7,7 +7,6 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from support import DriveAppCase
-from t6.drives.practice import apply_live_setting
 from t6.verbs import DriveReleaseInput
 
 TABS = (("Today", "/"), ("Drives", "/drives"), ("Projects", "/projects"), ("Log", "/log"))
@@ -232,7 +231,7 @@ class PracticeStripeTests(DriveAppCase):
             self.assertNotIn("Practice: records are wiped", html, url)
 
     def test_live_mode_has_neither_stripe_nor_tag(self):
-        apply_live_setting(self.api.registry, {"T6_DRIVE_LIVE": "true"})
+        self.api.go_live()
         for url in self.PAGES:
             html = self.text(url)
             self.assertNotIn("practice", header(html), url)

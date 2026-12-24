@@ -5,9 +5,7 @@ from datetime import datetime
 from urllib.parse import urlencode
 
 from openpyxl import Workbook  # type: ignore[import-untyped]
-from support import DriveAppCase
-from t6.integrations.notion.testing import relation, title
-from t6.projects.registry import Registered
+from support import DriveAppCase, Registered, relation, title
 from t6.verbs import (
     Done,
     DriveProjectMovementsInput,
@@ -349,8 +347,6 @@ class ProjectSearchTests(DriveAppCase):
         self.assertEqual(len(self.names("?q=synthetic")), 3)
 
     def test_search_finds_a_project_by_its_code(self):
-        from t6.integrations.notion.testing import title
-
         page = self.api.notion.add_page("projects", {"Name": title("Synthetic coded")})
         self.api.registry.register(
             actor="setup", idempotency_key="coded", notion_page_id=page["id"], code="ZQX-77"

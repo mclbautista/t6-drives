@@ -4,6 +4,8 @@ The API code defaults to t6's own `VerbAPI`; a test can script an HTTP answer at
 A custodian Person holds the one API secret the app
 uses. Drives, custody events and Assignments are seeded only by calling verbs through `t6.client.Client`;
 Projects are registered in the t6 registry with a Notion page from t6's own Notion fake.
+
+This is the only test file that imports t6 internals; other tests take those names from here.
 """
 
 import base64
@@ -12,6 +14,7 @@ import os
 import re
 import tempfile
 import threading
+from collections.abc import Callable
 from datetime import datetime
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -36,8 +39,10 @@ from t6.apps.server.http import TAILNET_BODY_LIMITS, make_server
 from t6.apps.server.queue import JobQueue
 from t6.apps.server.verbs import VerbAPI
 from t6.client import Client
+from t6.drives.practice import apply_live_setting
+from t6.drives.sheets import WorkbookSheetSource
 from t6.integrations.notion.source import NotionSource
-from t6.integrations.notion.testing import FakeNotion, title
+from t6.integrations.notion.testing import FakeNotion, relation, rich_text, title  # noqa: F401
 from t6.persons.person import People
 from t6.preview import PreviewTokens
 from t6.privacy import Person, Registry
@@ -55,6 +60,11 @@ RECORDING_CHAT = -1001
 PHOTO = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg=="
 )
+
+
+def patch_sheet_sources(sources: Callable[[], tuple[WorkbookSheetSource, WorkbookSheetSource]]):
+    """A patch that makes the API read its two sheets from `sources`; the caller starts and stops it."""
+    return patch("t6.drives.sheets.configured_sources", side_effect=lambda environ: sources())
 
 
 class SyntheticAPI:
@@ -145,6 +155,10 @@ class SyntheticAPI:
 
     def client(self) -> Client:
         return Client(self.url, SECRET, timeout=5)
+
+    def go_live(self) -> None:
+        """Live mode is the T6_DRIVE_LIVE setting read when the API starts (t6 ADR 0010)."""
+        apply_live_setting(self.registry, {"T6_DRIVE_LIVE": "true"})
 
     # Seeding and reading, only through verbs.
 
